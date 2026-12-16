@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Room Gravity Lab</title>
+<meta name="claude:search" content="Interactive 3D physics sandbox of a furnished room with a table, bookshelf and everyday objects. Change gravity strength and direction, shake the room or click objects, and see which items slide, topple or fall, with a comparison across Moon, Mars, Earth and Jupiter gravity. Dark three.js scene with side control panels." />
+<style>
+  :root { --bg:#14161a; --panel:#1c1f25ee; --line:#2c3038; --text:#e6e8eb; --dim:#9aa1ab; --accent:#5aa9ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow:hidden; }
+  #view { position:fixed; inset:0; }
+  .panel { position:fixed; top:12px; bottom:12px; width:290px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; backdrop-filter: blur(6px); }
+  #controls { left:12px; }
+  #objects { right:12px; width:270px; }
+  h1 { font-size:15px; margin:0 0 2px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:16px 0 6px; font-weight:600; }
+  .sub { color:var(--dim); font-size:12px; margin:0 0 6px; }
+  label.row { display:flex; justify-content:space-between; align-items:baseline; margin-top:6px; }
+  label.row b { font-variant-numeric: tabular-nums; font-weight:600; }
+  input[type=range] { width:100%; accent-color: var(--accent); }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  button { background:#2a2f38; color:var(--text); border:1px solid #3a404b; border-radius:6px; padding:5px 9px; font:inherit; cursor:pointer; }
+  button:hover { background:#343a45; }
+  button.primary { background:#245a96; border-color:#2f6fb5; }
+  button.on { background:#7a3b1d; border-color:#a5512a; }
+  .summary { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:4px 0 8px; text-align:center; }
+  .summary div { background:#23272e; border-radius:6px; padding:6px 2px; }
+  .summary b { display:block; font-size:17px; }
+  .summary span { font-size:10px; color:var(--dim); text-transform:uppercase; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td { padding:3px 2px; border-bottom:1px solid #262a31; }
+  td.m { color:var(--dim); text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .tag { display:inline-block; padding:0 6px; border-radius:9px; font-size:11px; }
+  .s-resting { background:#25402e; color:#8fd6a2; }
+  .s-moving  { background:#4a4320; color:#f3d36b; }
+  .s-slid    { background:#4c3520; color:#f6a85c; }
+  .s-rolled  { background:#4c3520; color:#f6a85c; }
+  .s-toppled { background:#4d2326; color:#ff8a8f; }
+  .s-fell    { background:#3d2550; color:#d49bff; }
+  #cmp table { margin-top:6px; } #cmp td, #cmp th { text-align:center; padding:3px 2px; } #cmp th { color:var(--dim); font-weight:500; font-size:11px; } #cmp td:first-child { text-align:left; }
+  #log { font-size:11.5px; color:var(--dim); max-height:150px; overflow:auto; }
+  #log div { padding:1px 0; }
+  .hint { color:var(--dim); font-size:11.5px; }
+  #hud { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 12px; font-variant-numeric: tabular-nums; }
+  #loading { position:fixed; inset:0; display:grid; place-items:center; font-size:15px; color:var(--dim); }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="loading">Loading physics engine…</div>
+
+<div class="panel" id="controls">
+  <h1>Room Gravity Lab</h1>
+  <p class="sub">Change gravity, shake the room, and see which objects fall, slide or topple.</p>
+
+  <h2>Gravity strength</h2>
+  <label class="row">g <b id="gVal">9.81 m/s²</b></label>
+  <input id="g" type="range" min="0" max="25" step="0.01" value="9.81" />
+  <div class="btns">
+    <button data-g="0">Zero-g</button>
+    <button data-g="1.62">Moon</button>
+    <button data-g="3.71">Mars</button>
+    <button data-g="9.81">Earth</button>
+    <button data-g="24.79">Jupiter</button>
+  </div>
+
+  <h2>Gravity direction (tilt the room)</h2>
+  <label class="row">Tilt left/right <b id="txVal">0°</b></label>
+  <input id="tx" type="range" min="-40" max="40" step="1" value="0" />
+  <label class="row">Tilt front/back <b id="tzVal">0°</b></label>
+  <input id="tz" type="range" min="-40" max="40" step="1" value="0" />
+
+  <h2>Disturbance</h2>
+  <label class="row">Shake (floor accel.) <b id="shVal"></b></label>
+  <input id="sh" type="range" min="0.2" max="6" step="0.2" value="2" />
+  <div class="btns">
+    <button id="shake" class="primary">Shake 3 s</button>
+    <button id="quake">Keep shaking</button>
+  </div>
+  <div class="btns"><button id="compare" class="primary">Compare gravities</button></div>
+  <p class="hint">Runs the same test (settle, shake 3 s at the strength above, current tilt, settle 2 s) under each gravity, off-screen, and counts the outcomes.</p>
+  <div id="cmp"></div>
+  <p class="hint">Click any object to nudge it (same speed kick for every object, so heavy things get a bigger push).</p>
+
+  <h2>Simulation</h2>
+  <div class="btns">
+    <button id="pause">Pause</button>
+    <button id="slow">Slow motion</button>
+    <button id="reset">Reset scene</button>
+  </div>
+  <div class="btns">
+    <button id="load">Load scene JSON…</button>
+    <button id="save">Download scene JSON</button>
+    <input id="file" type="file" accept=".json,application/json" />
+  </div>
+  <p class="hint">You can also drag a scene .json onto the page. The format matches <code>sample_room.json</code> and the output of <code>room_to_scene.py</code>.</p>
+
+  <h2>Event log</h2>
+  <div id="log"></div>
+</div>
+
+<div class="panel" id="objects">
+  <h2 style="margin-top:0">What happened</h2>
+  <div class="summary">
+    <div><b id="nStable">0</b><span>Stable</span></div>
+    <div><b id="nSlid">0</b><span>Slid</span></div>
+    <div><b id="nTop">0</b><span>Toppled</span></div>
+    <div><b id="nFell">0</b><span>Fell off</span></div>
+  </div>
+  <p class="hint">Mass comes from object type × size (a photo gives shape, not weight).</p>
+  <table id="objTable"></table>
+</div>
+
+<div id="hud"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import RAPIER from 'rapier';
+
+// ---------- Default scene (same as sample_room.json) ----------
+const DEFAULT_SCENE = {"name": "Sample living room (hand-built)", "units": "meters, y is up, floor at y = 0. Positions are the bottom-center of each item.", "room": {"width": 6.0, "depth": 5.0, "height": 2.8}, "furniture": [{"label": "table", "kind": "table", "size": [1.6, 0.75, 0.9], "position": [0.6, 0, 0.3], "yaw": 0}, {"label": "bookshelf", "kind": "shelf", "size": [1.0, 1.8, 0.32], "position": [-1.9, 0, -2.3], "yaw": 0, "boards": [0.05, 0.45, 0.9, 1.35]}, {"label": "wall ledge", "kind": "box", "size": [0.8, 0.03, 0.2], "position": [1.4, 1.47, -2.4], "yaw": 0}], "objects": [{"label": "mug", "class": "mug", "shape": "cylinder", "size": [0.085, 0.1], "position": [0.15, 0.75, 0.15]}, {"label": "mug at edge", "class": "mug", "shape": "cylinder", "size": [0.085, 0.1], "position": [1.33, 0.75, 0.62]}, {"label": "water bottle", "class": "bottle", "shape": "cylinder", "size": [0.07, 0.3], "position": [0.9, 0.75, 0.0]}, {"label": "laptop", "class": "laptop", "shape": "box", "size": [0.33, 0.02, 0.23], "position": [0.5, 0.75, 0.45], "yaw": 10}, {"label": "block 1", "class": "block", "shape": "box", "size": [0.1, 0.1, 0.1], "position": [1.1, 0.75, 0.3]}, {"label": "block 2", "class": "block", "shape": "box", "size": [0.1, 0.1, 0.1], "position": [1.105, 0.85, 0.3]}, {"label": "block 3", "class": "block", "shape": "box", "size": [0.1, 0.1, 0.1], "position": [1.11, 0.95, 0.3]}, {"label": "block 4", "class": "block", "shape": "box", "size": [0.1, 0.1, 0.1], "position": [1.115, 1.05, 0.3]}, {"label": "tennis ball", "class": "ball", "shape": "sphere", "size": [0.067], "position": [-0.05, 0.75, -0.05], "mass": 0.058}, {"label": "cardboard box", "class": "cardboard", "shape": "box", "size": [0.3, 0.2, 0.25], "position": [0.0, 0.75, 0.55], "yaw": -8}, {"label": "pen holder", "class": "mug", "shape": "cylinder", "size": [0.07, 0.11], "position": [0.35, 0.75, -0.05]}, {"label": "book 1", "class": "book", "shape": "box", "size": [0.03, 0.24, 0.17], "position": [-2.3, 1.35, -2.25]}, {"label": "book 2", "class": "book", "shape": "box", "size": [0.03, 0.24, 0.17], "position": [-2.265, 1.35, -2.25]}, {"label": "book 3", "class": "book", "shape": "box", "size": [0.03, 0.24, 0.17], "position": [-2.23, 1.35, -2.25]}, {"label": "book 4", "class": "book", "shape": "box", "size": [0.03, 0.24, 0.17], "position": [-2.195, 1.35, -2.25]}, {"label": "book 5", "class": "book", "shape": "box", "size": [0.03, 0.24, 0.17], "position": [-2.16, 1.35, -2.25]}, {"label": "book 6 (loose)", "class": "book", "shape": "box", "size": [0.03, 0.24, 0.17], "position": [-1.9, 1.35, -2.25]}, {"label": "vase", "class": "vase", "shape": "cylinder", "size": [0.12, 0.3], "position": [-2.05, 0.9, -2.25]}, {"label": "photo frame", "class": "frame", "shape": "box", "size": [0.2, 0.25, 0.02], "position": [-1.7, 0.9, -2.2]}, {"label": "football", "class": "ball", "shape": "sphere", "size": [0.22], "position": [-1.75, 0.45, -2.27], "mass": 0.43}, {"label": "storage box", "class": "cardboard", "shape": "box", "size": [0.35, 0.25, 0.25], "position": [-2.15, 0.05, -2.27]}, {"label": "plant pot", "class": "plant", "shape": "cylinder", "size": [0.12, 0.14], "position": [1.2, 1.5, -2.4]}, {"label": "candle", "class": "candle", "shape": "cylinder", "size": [0.06, 0.15], "position": [1.65, 1.5, -2.38]}, {"label": "floor lamp", "class": "lamp", "shape": "cylinder", "size": [0.28, 1.6], "position": [2.4, 0, -1.9]}, {"label": "moving box (bottom)", "class": "cardboard", "shape": "box", "size": [0.5, 0.4, 0.4], "position": [-2.3, 0, 0.6]}, {"label": "moving box (top)", "class": "cardboard", "shape": "box", "size": [0.4, 0.35, 0.35], "position": [-2.28, 0.4, 0.6], "yaw": 12}]};
+
+// ---------- Physical properties per object type ----------
+// density in kg/m^3 of the *whole* bounding shape (hollow things like mugs are low),
+// friction (0..1+), restitution = bounciness (0..1).
+const MATERIALS = {
+  book:      { density: 650,  friction: 0.50, restitution: 0.05, color: 0x8c3b3b },
+  mug:       { density: 550,  friction: 0.60, restitution: 0.10, color: 0xe8e2d6 },
+  bottle:    { density: 450,  friction: 0.45, restitution: 0.10, color: 0x5fa8d3 },
+  laptop:    { density: 1300, friction: 0.50, restitution: 0.05, color: 0x9aa0a6 },
+  block:     { density: 600,  friction: 0.60, restitution: 0.15, color: 0xd9a25f },
+  ball:      { density: 120,  friction: 0.70, restitution: 0.75, color: 0xd8e04a },
+  cardboard: { density: 60,   friction: 0.55, restitution: 0.10, color: 0xb88a57 },
+  vase:      { density: 500,  friction: 0.55, restitution: 0.05, color: 0x3f7f7a },
+  frame:     { density: 700,  friction: 0.50, restitution: 0.05, color: 0x2f2f33 },
+  plant:     { density: 700,  friction: 0.60, restitution: 0.05, color: 0x4f8a3c },
+  candle:    { density: 900,  friction: 0.50, restitution: 0.05, color: 0xf2efe6 },
+  lamp:      { density: 80,   friction: 0.60, restitution: 0.05, color: 0x666b73 },
+  default:   { density: 500,  friction: 0.50, restitution: 0.10, color: 0xb0b4ba },
+};
+const STATUS_TINT = { resting: 0x000000, moving: 0x4a3c00, slid: 0x5a2a00, rolled: 0x5a2a00, toppled: 0x660010, fell: 0x40106a };
+
+// ---------- Renderer / scene ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14161a);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 100);
+camera.position.set(2.6, 2.5, 4.3);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-0.2, 0.8, -0.6);
+controls.enableDamping = true;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xdde6ff, 0x3a3226, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(2.5, 5, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 15 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Physics ----------
+await RAPIER.init();
+document.getElementById('loading').remove();
+
+let world, roomParts, items, simTime, currentScene;
+const DT = 1 / 120;
+const state = { g: 9.81, tx: 0, tz: 0, shakeAmp: 0.02, shakeUntil: 0, quake: false, paused: false, slow: false };
+
+function gravityVector(gMag = state.g) {
+  const ax = THREE.MathUtils.degToRad(state.tx), az = THREE.MathUtils.degToRad(state.tz);
+  // Tilting the room by (ax, az) is the same as tilting gravity the other way.
+  const v = new THREE.Vector3(Math.sin(ax), -Math.cos(ax) * Math.cos(az), Math.sin(az) * Math.cos(ax)).normalize();
+  return v.multiplyScalar(gMag);
+}
+function applyGravity() {
+  if (!world) return;
+  const g = gravityVector();
+  world.gravity = { x: g.x, y: g.y, z: g.z };
+  // Sleeping bodies ignore gravity changes until woken.
+  for (const it of items) it.body.wakeUp();
+}
+
+const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...extra });
+
+// A kinematic part of the room (floor, walls, furniture). Kinematic so we can shake it.
+function addRoomBody(S, position, yawDeg, parts, color) {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(yawDeg || 0), 0));
+  const body = S.world.createRigidBody(
+    RAPIER.RigidBodyDesc.kinematicPositionBased()
+      .setTranslation(position[0], position[1], position[2])
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+  const group = new THREE.Group();
+  for (const p of parts) {
+    const [w, h, d] = p.size;
+    S.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(...p.offset).setFriction(0.6), body);
+    if (S.render && p.visible !== false) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(p.color ?? color));
+      m.position.set(...p.offset);
+      m.castShadow = true; m.receiveShadow = true;
+      group.add(m);
+    }
+  }
+  group.position.set(...position); group.quaternion.copy(q);
+  if (S.render) S.group.add(group);
+  S.roomParts.push({ body, base: new THREE.Vector3(...position), group });
+}
+
+function furnitureParts(f) {
+  const [w, h, d] = f.size, t = 0.02;
+  if (f.kind === 'table') {
+    const legs = [], lx = w / 2 - 0.05, lz = d / 2 - 0.05;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1])
+      legs.push({ size: [0.05, h - 0.04, 0.05], offset: [sx * lx, (h - 0.04) / 2, sz * lz] });
+    return [{ size: [w, 0.04, d], offset: [0, h - 0.02, 0] }, ...legs];
+  }
+  if (f.kind === 'shelf') {
+    const parts = [
+      { size: [t, h, d], offset: [-w / 2 + t / 2, h / 2, 0] },
+      { size: [t, h, d], offset: [w / 2 - t / 2, h / 2, 0] },
+      { size: [w, h, t], offset: [0, h / 2, -d / 2 + t / 2] },
+      { size: [w, t, d], offset: [0, h - t / 2, 0] },
+    ];
+    for (const b of (f.boards || [])) parts.push({ size: [w - 2 * t, t, d - t], offset: [0, b - t / 2, t / 2] });
+    return parts;
+  }
+  return [{ size: [w, h, d], offset: [0, h / 2, 0] }]; // plain box
+}
+
+function createSim(sceneData, render, gMag = state.g) {
+  const S = { world: new RAPIER.World({ x: 0, y: -9.81, z: 0 }), roomParts: [], items: [], time: 0, render, group: new THREE.Group() };
+  S.world.timestep = DT;
+  const R = sceneData.room || { width: 6, depth: 5, height: 2.8 };
+  const W = R.width, D = R.depth, H = R.height, T = 0.2;
+  addRoomBody(S, [0, 0, 0], 0, [
+    { size: [W + 2 * T, T, D + 2 * T], offset: [0, -T / 2, 0], color: 0x6b5a48 },                 // floor
+    { size: [W, H, T], offset: [0, H / 2, -D / 2 - T / 2], color: 0x3d434f },                      // back wall
+    { size: [T, H, D], offset: [-W / 2 - T / 2, H / 2, 0], color: 0x474e5c },                      // left wall
+    { size: [T, H, D], offset: [W / 2 + T / 2, H / 2, 0], visible: false },                        // right wall
+    { size: [W, H, T], offset: [0, H / 2, D / 2 + T / 2], visible: false },                        // front wall
+    { size: [W, T, D], offset: [0, H + T / 2, 0], visible: false },                                // ceiling
+  ], 0x555555);
+  for (const f of sceneData.furniture || [])
+    addRoomBody(S, f.position, f.yaw, furnitureParts(f), f.kind === 'shelf' ? 0x7a5634 : 0x8a6a4a);
+  for (const o of sceneData.objects || []) addObject(S, o);
+  const g = gravityVector(gMag);
+  S.world.gravity = { x: g.x, y: g.y, z: g.z };
+  return S;
+}
+
+let live = null;
+function buildWorld(sceneData) {
+  currentScene = sceneData;
+  if (live) { scene.remove(live.group); for (const it of live.items) scene.remove(it.mesh); live.world.free(); }
+  live = createSim(sceneData, true);
+  world = live.world; roomParts = live.roomParts; items = live.items; simTime = 0;
+  scene.add(live.group);
+  document.getElementById('log').innerHTML = '';
+  renderTable(true);
+}
+
+function addObject(S, o) {
+  const m = MATERIALS[o.class] || MATERIALS.default;
+  const [px, py, pz] = o.position;
+  let colDesc, geom, halfH, volume;
+  if (o.shape === 'sphere') {
+    const r = o.size[0] / 2; halfH = r; volume = 4 / 3 * Math.PI * r ** 3;
+    colDesc = RAPIER.ColliderDesc.ball(r); geom = new THREE.SphereGeometry(r, 24, 16);
+  } else if (o.shape === 'cylinder') {
+    const r = o.size[0] / 2, h = o.size[1]; halfH = h / 2; volume = Math.PI * r * r * h;
+    colDesc = RAPIER.ColliderDesc.cylinder(h / 2, r); geom = new THREE.CylinderGeometry(r, r, h, 24);
+  } else {
+    const [w, h, d] = o.size; halfH = h / 2; volume = w * h * d;
+    colDesc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2); geom = new THREE.BoxGeometry(w, h, d);
+  }
+  const mass = o.mass ?? m.density * volume;
+  colDesc.setDensity(mass / volume).setFriction(o.friction ?? m.friction).setRestitution(o.restitution ?? m.restitution);
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(o.yaw || 0), 0));
+  const body = S.world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(px, py + halfH + 0.001, pz)
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+      .setCcdEnabled(true));
+  S.world.createCollider(colDesc, body);
+  if (!S.render) { S.items.push({ o, body, mass, shape: o.shape, start: new THREE.Vector3(px, py + halfH + 0.001, pz), worst: 'resting' }); return; }
+  const mesh = new THREE.Mesh(geom, mat(o.color ? new THREE.Color(o.color) : m.color, { emissive: 0x000000 }));
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  S.group.add(mesh);
+  const it = { o, body, mesh, mass, shape: o.shape, start: new THREE.Vector3(px, py + halfH + 0.001, pz), status: 'resting', worst: 'resting' };
+  mesh.userData.item = it;
+  S.items.push(it);
+}
+
+// ---------- Status classification ----------
+const RANK = { resting: 0, moving: 0, slid: 1, rolled: 1, toppled: 2, fell: 3 };
+const _q = new THREE.Quaternion(), _up = new THREE.Vector3();
+function classify(it) {
+  const p = it.body.translation(), r = it.body.rotation(), v = it.body.linvel();
+  _q.set(r.x, r.y, r.z, r.w);
+  _up.set(0, 1, 0).applyQuaternion(_q);
+  const tiltDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(_up.y, -1, 1)));
+  const drop = it.start.y - p.y;
+  const horiz = Math.hypot(p.x - it.start.x, p.z - it.start.z);
+  const speed = Math.hypot(v.x, v.y, v.z);
+  if (drop > 0.2 || p.y - it.start.y > 0.3) return 'fell';            // left its surface
+  if (it.shape !== 'sphere' && tiltDeg > 40) return 'toppled';
+  if (horiz > 0.08) return it.shape === 'sphere' ? 'rolled' : 'slid';
+  if (speed > 0.05) return 'moving';
+  return 'resting';
+}
+
+function logEvent(it, s) {
+  const g = state.g.toFixed(2);
+  const tilt = (state.tx || state.tz) ? `, tilt ${state.tx}°/${state.tz}°` : '';
+  const div = document.createElement('div');
+  div.textContent = `t=${simTime.toFixed(1)}s  ${it.o.label} ${s}  (g=${g}${tilt})`;
+  document.getElementById('log').prepend(div);
+}
+
+// ---------- UI ----------
+const $ = (id) => document.getElementById(id);
+function renderTable(rebuild) {
+  const tbl = $('objTable');
+  if (rebuild) {
+    tbl.innerHTML = '';
+    for (const it of items) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${it.o.label}</td><td class="m">${it.mass < 1 ? (it.mass * 1000).toFixed(0) + ' g' : it.mass.toFixed(1) + ' kg'}</td><td><span class="tag"></span></td>`;
+      it.tag = tr.querySelector('.tag');
+      tbl.appendChild(tr);
+    }
+  }
+  let n = { stable: 0, slid: 0, top: 0, fell: 0 };
+  for (const it of items) {
+    it.tag.className = 'tag s-' + it.status; it.tag.textContent = it.status;
+    if (it.worst === 'fell') n.fell++; else if (it.worst === 'toppled') n.top++;
+    else if (it.worst === 'slid' || it.worst === 'rolled') n.slid++; else n.stable++;
+  }
+  $('nStable').textContent = n.stable; $('nSlid').textContent = n.slid; $('nTop').textContent = n.top; $('nFell').textContent = n.fell;
+}
+
+$('g').addEventListener('input', (e) => { state.g = +e.target.value; $('gVal').textContent = state.g.toFixed(2) + ' m/s²'; applyGravity(); });
+document.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => {
+  $('g').value = b.dataset.g; $('g').dispatchEvent(new Event('input'));
+}));
+for (const k of ['tx', 'tz']) $(k).addEventListener('input', (e) => { state[k] = +e.target.value; $(k + 'Val').textContent = state[k] + '°'; applyGravity(); });
+function shakeLabel() {
+  const peak = state.shakeAmp * (2 * Math.PI * SHAKE_HZ) ** 2;   // peak floor acceleration
+  $('shVal').textContent = `${(state.shakeAmp * 100).toFixed(1)} cm · ${(peak / 9.81).toFixed(2)} g`;
+}
+$('sh').addEventListener('input', (e) => { state.shakeAmp = +e.target.value / 100; shakeLabel(); });
+$('shake').addEventListener('click', () => { state.shakeUntil = simTime + 3; wakeAll(); });
+$('quake').addEventListener('click', (e) => { state.quake = !state.quake; e.target.classList.toggle('on', state.quake); wakeAll(); });
+$('pause').addEventListener('click', (e) => { state.paused = !state.paused; e.target.textContent = state.paused ? 'Play' : 'Pause'; });
+$('slow').addEventListener('click', (e) => { state.slow = !state.slow; e.target.classList.toggle('on', state.slow); });
+$('reset').addEventListener('click', () => { for (const it of items) scene.remove(it.mesh); buildWorld(currentScene); });
+$('load').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => e.target.files[0] && loadFile(e.target.files[0]));
+$('save').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(currentScene, null, 2)], { type: 'application/json' }));
+  a.download = 'room_scene.json'; a.click();
+});
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+async function loadFile(f) {
+  try {
+    const data = JSON.parse(await f.text());
+    for (const it of items) scene.remove(it.mesh);
+    buildWorld(data);
+  } catch (err) { alert('Could not read scene: ' + err.message); }
+}
+function wakeAll() { for (const it of items) it.body.wakeUp(); }
+
+// Click to nudge: same velocity change (1.2 m/s) for any mass, pushed away from the camera.
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(items.map((i) => i.mesh))[0];
+  if (!hit) return;
+  const it = hit.object.userData.item;
+  const dir = ray.ray.direction.clone(); dir.y = Math.max(dir.y, 0); dir.normalize();
+  const J = dir.multiplyScalar(1.2 * it.mass);
+  it.body.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, hit.point, true);
+});
+
+// ---------- Main loop ----------
+let acc = 0, last = performance.now(), statusTimer = 0;
+// Earthquake-like motion of the whole room: two horizontal frequencies plus a little vertical bounce.
+const SHAKE_HZ = 2.5;
+function stepSim(S, A) {
+  const t = S.time, w = 2 * Math.PI * SHAKE_HZ;
+  const off = new THREE.Vector3(A * Math.sin(w * t), A * 0.25 * Math.sin(2.1 * w * t), A * Math.sin(0.8 * w * t + 1.3));
+  for (const p of S.roomParts) {
+    const x = p.base.clone().add(off);
+    p.body.setNextKinematicTranslation({ x: x.x, y: x.y, z: x.z });
+  }
+  if (A > 0) for (const it of S.items) it.body.wakeUp();
+  S.world.step();
+  S.time += DT;
+}
+function stepPhysics() {
+  const shaking = state.quake || simTime < state.shakeUntil;
+  stepSim(live, shaking ? state.shakeAmp : 0);
+  simTime = live.time;
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const elapsed = Math.min((now - last) / 1000, 0.1); last = now;
+  if (!state.paused) {
+    acc += elapsed * (state.slow ? 0.25 : 1);
+    let n = 0;
+    while (acc >= DT && n < 8) { stepPhysics(); acc -= DT; n++; }
+    if (n === 8) acc = 0;
+  }
+  for (const p of roomParts) { const tr = p.body.translation(); p.group.position.set(tr.x, tr.y, tr.z); }
+  for (const it of items) {
+    const tr = it.body.translation(), r = it.body.rotation();
+    it.mesh.position.set(tr.x, tr.y, tr.z); it.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  }
+  statusTimer += elapsed;
+  if (statusTimer > 0.1 && simTime > 0.3) {     // ignore the first moment while things settle
+    statusTimer = 0;
+    for (const it of items) {
+      const s = classify(it);
+      if (RANK[s] > RANK[it.worst]) { it.worst = s; logEvent(it, s); }
+      it.status = (RANK[it.worst] > 0 && s === 'resting') ? it.worst : s;
+      it.mesh.material.emissive.setHex(STATUS_TINT[it.status]);
+    }
+    renderTable(false);
+  }
+  const g = gravityVector();
+  $('hud').textContent = `t = ${simTime.toFixed(1)} s   ·   gravity (${g.x.toFixed(2)}, ${g.y.toFixed(2)}, ${g.z.toFixed(2)}) m/s²` +
+    (state.quake || simTime < state.shakeUntil ? '   ·   SHAKING' : '') + (state.slow ? '   ·   ¼ speed' : '');
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// ---------- Gravity comparison (off-screen, same disturbance for every gravity) ----------
+const PRESETS = [['Zero-g', 0], ['Moon', 1.62], ['Mars', 3.71], ['Earth', 9.81], ['Jupiter', 24.79]];
+function runExperiment(sceneData, gMag, shakeAmp) {
+  const S = createSim(sceneData, false, gMag);
+  const steps = (sec) => Math.round(sec / DT);
+  for (let i = 0; i < steps(0.5); i++) stepSim(S, 0);
+  const plan = [[3, shakeAmp], [2, 0]];
+  let k = 0;
+  for (const [sec, A] of plan) for (let i = 0; i < steps(sec); i++) {
+    stepSim(S, A);
+    if (++k % 6 === 0) for (const it of S.items) { const s = classify(it); if (RANK[s] > RANK[it.worst]) it.worst = s; }
+  }
+  const out = { stable: 0, slid: 0, toppled: 0, fell: 0, fellNames: [] };
+  for (const it of S.items) {
+    if (it.worst === 'fell') { out.fell++; out.fellNames.push(it.o.label); }
+    else if (it.worst === 'toppled') out.toppled++;
+    else if (it.worst === 'slid' || it.worst === 'rolled') out.slid++;
+    else out.stable++;
+  }
+  S.world.free();
+  return out;
+}
+$('compare').addEventListener('click', async (e) => {
+  e.target.disabled = true; $('cmp').textContent = 'Running…';
+  await new Promise((r) => setTimeout(r, 30));
+  let html = '<table><tr><th></th><th>Stable</th><th>Slid</th><th>Toppled</th><th>Fell off</th></tr>';
+  const notes = [];
+  for (const [name, g] of PRESETS) {
+    const r = runExperiment(currentScene, g, state.shakeAmp);
+    html += `<tr><td>${name}</td><td>${r.stable}</td><td>${r.slid}</td><td>${r.toppled}</td><td>${r.fell}</td></tr>`;
+    if (r.fellNames.length) notes.push(`<b>${name}</b> fell: ${r.fellNames.join(', ')}`);
+  }
+  $('cmp').innerHTML = html + '</table><p class="hint">' + notes.join('<br>') + '</p>';
+  e.target.disabled = false;
+});
+
+if (window.top !== window) $('save').style.display = 'none';   // downloads don't work inside an embedded viewer
+shakeLabel();
+buildWorld(DEFAULT_SCENE);
+window.__lab = { state, runExperiment, get scene() { return currentScene; }, get items() { return items; }, get time() { return simTime; }, stepPhysics, applyGravity, buildWorld };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
