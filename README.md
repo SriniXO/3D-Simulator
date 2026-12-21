@@ -59,9 +59,9 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 |---|---|---|
 | **0. Photo to 3D** | Depth, masks, clean background, splat and `scene.json` from one photo | ✅ Ran end to end on Kaggle T4 (sample bus photo) |
 | **1. Room twin** | Indoor photos: floor, walls, each object with size, guessed mass and material | 🔨 First version ran on Kaggle (sample basement + one own photo); shapes still rough |
-| **2. Physics scene** | Load the twin into three.js + Rapier so objects can be pushed, topple and fall (builds on Room Gravity Lab) | Planned |
-| **3. Simulated robot** | A virtual pusher / arm that pokes, pushes or grabs objects in the twin | Planned |
-| **4. Safety map** | Many virtual pushes per object → colour each object by risk | Planned |
+| **2. Physics scene** | Load the twin into three.js + Rapier so objects can be pushed, topple and fall (builds on Room Gravity Lab) | ✅ Works in `phase2/robot_safety_lab.html` (settle check on load) |
+| **3. Simulated robot** | A virtual pusher / arm that pokes, pushes or grabs objects in the twin | ✅ Virtual fingertip pusher (pushing only, no grasping yet) |
+| **4. Safety map** | Many virtual pushes per object → colour each object by risk | ✅ Safe / may tip / may fall / too heavy, with JSON + markdown export |
 | **5. Web app and write-up** | Upload a photo, see the twin and safety map, export a report; demo video and results | Planned |
 
 ---
@@ -71,6 +71,7 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 - **Phase 0 on Kaggle.** `phase0/phase0_kaggle.ipynb` ran end to end on a Kaggle T4 with the sample bus photo (Mask2Former segmentation, since SAM 3 was not enabled). It found the road, 1 bus and 5 people, estimated a camera height of 1.81 m, and wrote the splats, `scene.json` and a summary sheet. Weak spot: the bus is a large region to paint out, so the background behind it is smeared.
 - **Phase 1 room twin on Kaggle.** `phase1/room_twin_kaggle.ipynb` ran on a Kaggle T4 with a sample basement photo (NYU Depth V2): it found the room size (about 6.0 x 7.1 x 2.1 m), 1 cabinet and 6 objects, and wrote `room_scene.json`, a summary sheet and a 3D viewer (GPU peak about 2.6 GB). It also ran on one photo of a furnished room (4 furniture pieces, 9 objects). Weak spots: it missed the large white wardrobe in the sample, and objects are rough boxes, not exact shapes. Results are in [`phase1/results/`](phase1/results).
 - **SAM 3D meshes notebook (not run yet).** `phase0/sam3d_meshes_kaggle.ipynb` is written to turn each detected object or person into a full 3D mesh with Meta SAM 3D, but it has not been run on a GPU yet.
+- **Phase 2–4 Robot Safety Lab.** `phase2/robot_safety_lab.html` is one HTML file (three.js + Rapier, no install). It loads a `room_scene.json` (or the built-in samples), checks that every object stays at rest for 3 s (Phase 2), then a virtual robot fingertip pushes each object from 8 sides at 0.25 m/s, 10 cm past first touch, with a 25 N force limit (all adjustable). It records slide, tilt, drop, push force and knock-on effects, colours each object **safe**, **may tip**, **may fall** or **too heavy**, and exports `safety_map.json` and `safety_report.md`. Click a row to replay the worst push live. To open it, download the file and double-click it (needs internet for the CDN libraries). Results: sample living room 12 safe / 3 tip / 10 fall / 1 too heavy; basement twin 2 safe / 3 tip / 1 too heavy; own room twin 3 safe / 3 tip / 2 fall / 1 too heavy, and the settle check caught one bottle that was placed overlapping others. Tested only in headless Chromium (software WebGL), not on a real robot. Masses and friction are Phase 1's per-class guesses, so "too heavy" depends on them. Details in [`phase2/README.md`](phase2/README.md).
 - **Room Gravity Lab.** `room-gravity/index.html` is a browser demo of a room with 26 objects where you change gravity, tilt, shake or push and it lists what slid, toppled or fell. `room_to_scene.py` converts depth + masks into the physics scene JSON (tested only on synthetic data so far).
 
 ### Test on a second photo: 13 objects found by Mask2Former
@@ -119,6 +120,8 @@ Not tested yet: an own photo through Phase 0, the SAM 3D notebook, the simple ph
 | `phase1/results/sample_basement/` | Phase 1 evidence from the sample basement photo: `room_scene.json`, `summary.png`, depth and segmentation previews, `room_twin_viewer.html` |
 | `phase1/results/own_room_segmentation.png` | Phase 1 segmentation result on a second room photo (13 objects, screenshot only) |
 | `phase1/results/own_photo_room/` | Phase 1 `room_scene.json` and viewer from one own room photo (photo not included) |
+| `phase2/robot_safety_lab.html` | **Phase 2–4.** Physics check, virtual pusher and safety map in one HTML file. See [`phase2/README.md`](phase2/README.md) |
+| `phase2/results/` | Example `safety_map.json` and `safety_report.md` for the sample living room and the basement twin |
 | `room-gravity/` | Room Gravity Lab (three.js + Rapier, single HTML file) and `room_to_scene.py`. See [`room-gravity/README.md`](room-gravity/README.md) |
 
 ---

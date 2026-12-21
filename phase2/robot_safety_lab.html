@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Robot Safety Lab</title>
+<meta name="claude:search" content="Browser physics lab where a virtual robot fingertip pushes every object in a reconstructed room from several sides, records sliding, tipping, falling and push force, and colours each object safe, may tip, may fall or too heavy, with a results table and JSON / markdown export." />
+<style>
+  :root { --bg:#14161a; --panel:#1c1f25ee; --line:#2c3038; --text:#e6e8eb; --dim:#9aa1ab; --accent:#5aa9ff;
+          --safe:#3fb36b; --tip:#f0a530; --fall:#e5484d; --heavy:#5b8def; --unreach:#7d838c; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow:hidden; }
+  #view { position:fixed; inset:0; }
+  .panel { position:fixed; top:12px; bottom:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; backdrop-filter: blur(6px); }
+  #controls { left:12px; width:290px; }
+  #objects { right:12px; width:340px; }
+  h1 { font-size:15px; margin:0 0 2px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:16px 0 6px; font-weight:600; }
+  .sub { color:var(--dim); font-size:12px; margin:0 0 6px; }
+  label.row { display:flex; justify-content:space-between; align-items:baseline; margin-top:6px; }
+  label.row b { font-variant-numeric: tabular-nums; font-weight:600; }
+  input[type=range] { width:100%; accent-color: var(--accent); }
+  select { width:100%; background:#2a2f38; color:var(--text); border:1px solid #3a404b; border-radius:6px; padding:5px; font:inherit; }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  button { background:#2a2f38; color:var(--text); border:1px solid #3a404b; border-radius:6px; padding:5px 9px; font:inherit; cursor:pointer; }
+  button:hover { background:#343a45; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:#245a96; border-color:#2f6fb5; }
+  button.on { background:#7a3b1d; border-color:#a5512a; }
+  .summary { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:4px 0 8px; text-align:center; }
+  .summary div { background:#23272e; border-radius:6px; padding:6px 2px; border-top:3px solid transparent; }
+  .summary b { display:block; font-size:17px; }
+  .summary span { font-size:10px; color:var(--dim); text-transform:uppercase; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td, th { padding:3px 2px; border-bottom:1px solid #262a31; text-align:left; }
+  th { color:var(--dim); font-weight:500; font-size:11px; }
+  td.m { color:var(--dim); text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  #objTable tr.obj { cursor:pointer; }
+  #objTable tr.obj:hover td { background:#262b33; }
+  #objTable tr.sel td { background:#2b3340; }
+  .tag { display:inline-block; padding:0 6px; border-radius:9px; font-size:11px; white-space:nowrap; color:#101214; font-weight:600; }
+  .v-safe { background:var(--safe); } .v-tip { background:var(--tip); } .v-fall { background:var(--fall); }
+  .v-heavy { background:var(--heavy); } .v-unreach { background:var(--unreach); } .v-none { background:#3a3f48; color:var(--dim); font-weight:400; }
+  .legend div { display:flex; gap:8px; align-items:baseline; margin:3px 0; }
+  .legend i { width:12px; height:12px; border-radius:3px; flex:none; transform:translateY(2px); }
+  #log { font-size:11.5px; color:var(--dim); max-height:130px; overflow:auto; }
+  #log div { padding:1px 0; }
+  .hint { color:var(--dim); font-size:11.5px; }
+  .check { background:#23272e; border-radius:6px; padding:6px 8px; font-size:12px; margin-top:6px; }
+  .check.ok { border-left:3px solid var(--safe); } .check.warn { border-left:3px solid var(--tip); }
+  #progress { height:6px; background:#23272e; border-radius:3px; margin-top:8px; overflow:hidden; }
+  #progress div { height:100%; width:0; background:var(--accent); transition: width .1s; }
+  #detail { margin-top:10px; font-size:12px; }
+  #detail table td, #detail table th { font-size:11.5px; }
+  details { margin-top:14px; } summary { cursor:pointer; color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.08em; font-weight:600; }
+  #hud { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 12px; font-variant-numeric: tabular-nums; }
+  #loading { position:fixed; inset:0; display:grid; place-items:center; font-size:15px; color:var(--dim); }
+  input[type=file] { display:none; }
+  code { font-size:11.5px; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="loading">Loading physics engine…</div>
+
+<div class="panel" id="controls">
+  <h1>Robot Safety Lab</h1>
+  <p class="sub">A virtual robot fingertip pushes every object from several sides. Each object is scored <b>safe</b>, <b>may tip</b>, <b>may fall</b> or <b>too heavy</b> to push.</p>
+
+  <h2>Scene</h2>
+  <select id="sceneSel"></select>
+  <div class="btns">
+    <button id="load">Load room_scene.json…</button>
+    <input id="file" type="file" accept=".json,application/json" />
+  </div>
+  <p class="hint">Or drag a <code>room_scene.json</code> from Phase 1 onto the page.</p>
+  <div id="settle" class="check">Settle check: running…</div>
+
+  <h2>Virtual pusher</h2>
+  <label class="row">Push speed <b id="spVal"></b></label>
+  <input id="sp" type="range" min="0.05" max="1" step="0.05" value="0.25" />
+  <label class="row">Push depth (past first touch) <b id="dpVal"></b></label>
+  <input id="dp" type="range" min="2" max="30" step="1" value="10" />
+  <label class="row">Robot force limit <b id="flVal"></b></label>
+  <input id="fl" type="range" min="5" max="100" step="1" value="25" />
+  <label class="row">Push height (of object height) <b id="phVal"></b></label>
+  <input id="ph" type="range" min="20" max="90" step="5" value="60" />
+  <label class="row">Directions per object</label>
+  <select id="nd"><option value="4">4 (front, right, back, left)</option><option value="8" selected>8 (every 45°)</option></select>
+  <div class="btns"><button id="run" class="primary">Run push test</button><button id="clear">Clear results</button></div>
+  <div id="progress"><div></div></div>
+  <p class="hint" id="runInfo">Each push runs off-screen in its own copy of the room, so pushes don't affect each other. Click a row on the right to replay that object's worst push.</p>
+
+  <h2>Legend</h2>
+  <div class="legend">
+    <div><i style="background:var(--safe)"></i><span><b>Safe</b>: slides or stays put from every side</span></div>
+    <div><i style="background:var(--tip)"></i><span><b>May tip</b>: ends up knocked over from some side</span></div>
+    <div><i style="background:var(--fall)"></i><span><b>May fall</b>: drops off its support, or knocks something else off</span></div>
+    <div><i style="background:var(--heavy)"></i><span><b>Too heavy</b>: needs more than the force limit to move</span></div>
+    <div><i style="background:var(--unreach)"></i><span><b>Blocked</b>: no free side to push from, or every push jams it against something</span></div>
+  </div>
+
+  <h2>Export</h2>
+  <div class="btns">
+    <button id="saveMap">safety_map.json</button>
+    <button id="saveReport">report.md</button>
+    <button id="saveScene">scene JSON</button>
+  </div>
+
+  <h2>Simulation</h2>
+  <div class="btns">
+    <button id="pause">Pause</button>
+    <button id="slow">Slow motion</button>
+    <button id="reset">Reset scene</button>
+    <button id="colors" class="on">Safety colours</button>
+    <button id="photoCam">Photo view</button>
+  </div>
+
+  <details>
+    <summary>Gravity &amp; shake</summary>
+    <label class="row">g <b id="gVal">9.81 m/s²</b></label>
+    <input id="g" type="range" min="0" max="25" step="0.01" value="9.81" />
+    <div class="btns">
+      <button data-g="1.62">Moon</button><button data-g="3.71">Mars</button><button data-g="9.81">Earth</button><button data-g="24.79">Jupiter</button>
+    </div>
+    <label class="row">Shake (floor accel.) <b id="shVal"></b></label>
+    <input id="sh" type="range" min="0.2" max="6" step="0.2" value="2" />
+    <div class="btns"><button id="shake">Shake 3 s</button><button id="quake">Keep shaking</button></div>
+    <p class="hint">The push test uses the gravity set here. Click an object to give it a quick nudge.</p>
+  </details>
+
+  <h2>Event log</h2>
+  <div id="log"></div>
+</div>
+
+<div class="panel" id="objects">
+  <h2 style="margin-top:0">Safety map</h2>
+  <div class="summary">
+    <div style="border-top-color:var(--safe)"><b id="nSafe">–</b><span>Safe</span></div>
+    <div style="border-top-color:var(--tip)"><b id="nTip">–</b><span>May tip</span></div>
+    <div style="border-top-color:var(--fall)"><b id="nFall">–</b><span>May fall</span></div>
+    <div style="border-top-color:var(--heavy)"><b id="nHeavy">–</b><span>Too heavy</span></div>
+  </div>
+  <table id="objTable"></table>
+  <div id="detail"></div>
+</div>
+
+<div id="hud"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "rapier": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import RAPIER from 'rapier';
+
+// ---------- Built-in scenes ----------
+const BUILTIN = [{"title":"Sample living room (hand-built, 26 objects)","scene":{"name":"Sample living room (hand-built)","units":"meters, y is up, floor at y = 0. Positions are the bottom-center of each item.","room":{"width":6.0,"depth":5.0,"height":2.8},"furniture":[{"label":"table","kind":"table","size":[1.6,0.75,0.9],"position":[0.6,0,0.3],"yaw":0},{"label":"bookshelf","kind":"shelf","size":[1.0,1.8,0.32],"position":[-1.9,0,-2.3],"yaw":0,"boards":[0.05,0.45,0.9,1.35]},{"label":"wall ledge","kind":"box","size":[0.8,0.03,0.2],"position":[1.4,1.47,-2.4],"yaw":0}],"objects":[{"label":"mug","class":"mug","shape":"cylinder","size":[0.085,0.1],"position":[0.15,0.75,0.15]},{"label":"mug at edge","class":"mug","shape":"cylinder","size":[0.085,0.1],"position":[1.33,0.75,0.62]},{"label":"water bottle","class":"bottle","shape":"cylinder","size":[0.07,0.3],"position":[0.9,0.75,0.0]},{"label":"laptop","class":"laptop","shape":"box","size":[0.33,0.02,0.23],"position":[0.5,0.75,0.45],"yaw":10},{"label":"block 1","class":"block","shape":"box","size":[0.1,0.1,0.1],"position":[1.1,0.75,0.3]},{"label":"block 2","class":"block","shape":"box","size":[0.1,0.1,0.1],"position":[1.105,0.85,0.3]},{"label":"block 3","class":"block","shape":"box","size":[0.1,0.1,0.1],"position":[1.11,0.95,0.3]},{"label":"block 4","class":"block","shape":"box","size":[0.1,0.1,0.1],"position":[1.115,1.05,0.3]},{"label":"tennis ball","class":"ball","shape":"sphere","size":[0.067],"position":[-0.05,0.75,-0.05],"mass":0.058},{"label":"cardboard box","class":"cardboard","shape":"box","size":[0.3,0.2,0.25],"position":[0.0,0.75,0.55],"yaw":-8},{"label":"pen holder","class":"mug","shape":"cylinder","size":[0.07,0.11],"position":[0.35,0.75,-0.05]},{"label":"book 1","class":"book","shape":"box","size":[0.03,0.24,0.17],"position":[-2.3,1.35,-2.25]},{"label":"book 2","class":"book","shape":"box","size":[0.03,0.24,0.17],"position":[-2.265,1.35,-2.25]},{"label":"book 3","class":"book","shape":"box","size":[0.03,0.24,0.17],"position":[-2.23,1.35,-2.25]},{"label":"book 4","class":"book","shape":"box","size":[0.03,0.24,0.17],"position":[-2.195,1.35,-2.25]},{"label":"book 5","class":"book","shape":"box","size":[0.03,0.24,0.17],"position":[-2.16,1.35,-2.25]},{"label":"book 6 (loose)","class":"book","shape":"box","size":[0.03,0.24,0.17],"position":[-1.9,1.35,-2.25]},{"label":"vase","class":"vase","shape":"cylinder","size":[0.12,0.3],"position":[-2.05,0.9,-2.25]},{"label":"photo frame","class":"frame","shape":"box","size":[0.2,0.25,0.02],"position":[-1.7,0.9,-2.2]},{"label":"football","class":"ball","shape":"sphere","size":[0.22],"position":[-1.75,0.45,-2.27],"mass":0.43},{"label":"storage box","class":"cardboard","shape":"box","size":[0.35,0.25,0.25],"position":[-2.15,0.05,-2.27]},{"label":"plant pot","class":"plant","shape":"cylinder","size":[0.12,0.14],"position":[1.2,1.5,-2.4]},{"label":"candle","class":"candle","shape":"cylinder","size":[0.06,0.15],"position":[1.65,1.5,-2.38]},{"label":"floor lamp","class":"lamp","shape":"cylinder","size":[0.28,1.6],"position":[2.4,0,-1.9]},{"label":"moving box (bottom)","class":"cardboard","shape":"box","size":[0.5,0.4,0.4],"position":[-2.3,0,0.6]},{"label":"moving box (top)","class":"cardboard","shape":"box","size":[0.4,0.35,0.35],"position":[-2.28,0.4,0.6],"yaw":12}]}},{"title":"Phase 1 twin: NYU basement sample (Kaggle run)","scene":{"name":"Room twin (sample)","units":"meters, y is up, floor at y = 0. Positions are the bottom-center of each item.","room":{"width":6.03,"depth":7.1,"height":2.08},"furniture":[{"label":"cabinet 1","class":"cabinet","material":"wood","confidence":0.99,"pixels":6943,"mask_id":2,"cut_by_photo_edge":false,"kind":"box","size":[0.919,0.928,0.46],"position":[-0.392,0.0,0.392],"yaw":0,"movable":false,"color":"#150704","mass_guess_kg":78.5,"note":"fixed in the physics demo"}],"objects":[{"label":"box 1","class":"box","material":"cardboard","confidence":0.99,"pixels":5443,"mask_id":1,"cut_by_photo_edge":false,"shape":"box","size":[0.435,0.29,0.35],"position":[1.288,0.0,0.497],"yaw":0,"movable":true,"color":"#908891","support":"floor","mass":2.649,"friction":0.55,"restitution":0.1,"mass_source":"class prior: 60 kg/m3 x 44.1 L, clamped to (0.2, 15) kg","push_estimate":{"response":"slides","easiest_axis":"x","force_N":14.29,"tips_if_pushed":[],"risk":"low","why":[],"elevated":false,"edge_distance_m":null}},{"label":"box 2","class":"box","material":"cardboard","confidence":0.98,"pixels":5088,"mask_id":3,"cut_by_photo_edge":false,"shape":"box","size":[0.384,0.338,0.307],"position":[-0.307,0.0,1.056],"yaw":0,"movable":true,"color":"#5b6daf","support":"floor","mass":2.396,"friction":0.55,"restitution":0.1,"mass_source":"class prior: 60 kg/m3 x 39.9 L, clamped to (0.2, 15) kg","push_estimate":{"response":"slides","easiest_axis":"x","force_N":12.93,"tips_if_pushed":[],"risk":"low","why":[],"elevated":false,"edge_distance_m":null}},{"label":"bottle 1","class":"bottle","material":"glass/plastic","confidence":0.74,"pixels":515,"mask_id":7,"cut_by_photo_edge":false,"shape":"cylinder","size":[0.103,0.176],"position":[1.296,0.0,0.105],"yaw":0,"movable":true,"color":"#8896ba","support":"floor","mass":0.667,"friction":0.45,"restitution":0.1,"mass_source":"class prior: 450 kg/m3 x 1.5 L, clamped to (0.05, 2) kg","push_estimate":{"response":"slides","easiest_axis":"x","force_N":2.94,"tips_if_pushed":[],"risk":"medium","why":["fragile"],"elevated":false,"edge_distance_m":null}},{"label":"chair 2","class":"chair","material":"wood/plastic","confidence":0.82,"pixels":3655,"mask_id":6,"cut_by_photo_edge":false,"shape":"box","size":[0.734,0.524,0.7],"position":[1.525,0.0,-2.608],"yaw":0,"movable":true,"color":"#131006","support":"floor","mass":8.078,"friction":0.5,"restitution":0.05,"mass_source":"class prior: 30 kg/m3 x 269.3 L, clamped to (2, 15) kg","push_estimate":{"response":"slides","easiest_axis":"x","force_N":39.62,"tips_if_pushed":[],"risk":"low","why":[],"elevated":false,"edge_distance_m":null}},{"label":"chair 1","class":"chair","material":"wood/plastic","confidence":0.78,"pixels":3311,"mask_id":4,"cut_by_photo_edge":true,"shape":"box","size":[0.084,0.245,0.4],"position":[2.51,0.0,1.446],"yaw":0,"movable":true,"color":"#8e7d5c","support":"floor","mass":2.0,"friction":0.5,"restitution":0.05,"mass_source":"class prior: 30 kg/m3 x 8.2 L, clamped to (2, 15) kg","push_estimate":{"response":"tips","easiest_axis":"x","force_N":6.7,"tips_if_pushed":["x"],"risk":"medium","why":["tips when pushed"],"elevated":false,"edge_distance_m":null}},{"label":"box 3","class":"box","material":"cardboard","confidence":0.87,"pixels":2457,"mask_id":5,"cut_by_photo_edge":false,"shape":"box","size":[0.129,0.271,0.347],"position":[-0.999,0.0,0.723],"yaw":0,"movable":true,"color":"#464f6d","support":"floor","mass":0.728,"friction":0.55,"restitution":0.1,"mass_source":"class prior: 60 kg/m3 x 12.1 L, clamped to (0.2, 15) kg","push_estimate":{"response":"tips","easiest_axis":"x","force_N":3.39,"tips_if_pushed":["x"],"risk":"medium","why":["tips when pushed"],"elevated":false,"edge_distance_m":null}}],"twin":{"camera":{"position":[2.513,1.458,2.948],"height_m":1.458,"pitch_roll_deg":12.9,"yaw_correction_deg":31.1,"looks":"towards -z","f_px":518.8295835359976,"image_wh":[640,480],"R_cam_to_room":[[0.858,-0.039,0.512],[-0.08,0.975,0.208],[-0.508,-0.219,0.833]],"t_cam_to_room":[2.513,1.458,2.948]},"floor":{"source":"floor mask"},"walls":[{"axis":"z","at_m":-2.36,"side":"zmin","inliers":31987},{"axis":"z","at_m":-3.089,"side":"zmin","inliers":22795},{"axis":"z","at_m":-6.495,"side":"zmin","inliers":13341},{"axis":"z","at_m":-3.005,"side":"zmin","inliers":13150}],"ceiling":{"height_m":2.079,"source":"ceiling mask"},"notes":[],"assumptions":["Only the front of each object is seen; depth (thickness) comes from a class prior.","Mass, friction and bounciness come from the class table, not from the photo.","Furniture is axis-aligned with the walls and fixed in place in the physics demo.","push_estimate is a static rule of thumb (push at mid-height); the simulated pusher replaces it."],"source":{"image":"image.png","segmentation":"mask2former","depth_model":"depth-anything/DA3METRIC-LARGE","focal":{"f35_mm":28.06,"source":"known (sample camera)"},"gpu_peak_gb":{"depth":2.56,"segmentation":1.38}}}}},{"title":"Phase 1 synthetic test room","scene":{"name":"Room twin (sample)","units":"meters, y is up, floor at y = 0. Positions are the bottom-center of each item.","room":{"width":2.99,"depth":4.6,"height":2.6},"furniture":[{"label":"table","class":"table","material":"wood","confidence":0.72,"pixels":67459,"mask_id":1,"cut_by_photo_edge":true,"kind":"table","size":[1.073,0.752,0.644],"position":[0.453,0.0,-0.4],"yaw":0,"movable":false,"color":"#002878","mass_guess_kg":31.2,"note":"fixed in the physics demo"}],"objects":[{"label":"chair","class":"chair","material":"wood/plastic","confidence":0.9,"pixels":36661,"mask_id":3,"cut_by_photo_edge":false,"shape":"box","size":[0.499,0.877,0.499],"position":[-0.83,0.0,-0.033],"yaw":0,"movable":true,"color":"#007878","support":"floor","mass":6.559,"friction":0.5,"restitution":0.05,"mass_source":"class prior: 30 kg/m3 x 218.6 L, clamped to (2, 15) kg","push_estimate":{"response":"slides","easiest_axis":"x","force_N":32.17,"tips_if_pushed":[],"risk":"low","why":[],"elevated":false,"edge_distance_m":null}},{"label":"book","class":"book","material":"paper","confidence":0.9,"pixels":917,"mask_id":5,"cut_by_photo_edge":false,"shape":"box","size":[0.232,0.024,0.171],"position":[0.332,0.752,-0.372],"yaw":0,"movable":true,"color":"#00c878","support":"table","mass":0.623,"friction":0.5,"restitution":0.05,"mass_source":"class prior: 650 kg/m3 x 1.0 L, clamped to (0.1, 3) kg","push_estimate":{"response":"slides","easiest_axis":"x","force_N":3.06,"tips_if_pushed":[],"risk":"medium","why":["on table"],"elevated":true,"edge_distance_m":0.293}},{"label":"bottle","class":"bottle","material":"glass/plastic","confidence":0.9,"pixels":1831,"mask_id":4,"cut_by_photo_edge":false,"shape":"cylinder","size":[0.069,0.277],"position":[0.643,0.752,-0.236],"yaw":0,"movable":true,"color":"#00a078","support":"table","mass":0.472,"friction":0.45,"restitution":0.1,"mass_source":"class prior: 450 kg/m3 x 1.0 L, clamped to (0.05, 2) kg","push_estimate":{"response":"tips","easiest_axis":"x","force_N":1.16,"tips_if_pushed":["x","z"],"risk":"high","why":["fragile","on table","tips when pushed"],"elevated":true,"edge_distance_m":0.158}}],"twin":{"camera":{"position":[0.506,1.299,1.7],"height_m":1.299,"pitch_roll_deg":15.0,"yaw_correction_deg":20.0,"looks":"towards -z","f_px":520.0,"image_wh":[640,480],"R_cam_to_room":[[0.94,-0.089,0.33],[-0.0,0.966,0.259],[-0.342,-0.244,0.908]],"t_cam_to_room":[0.506,1.299,1.7]},"floor":{"source":"floor mask"},"walls":[{"axis":"z","at_m":-4.0,"side":"zmin","inliers":80946},{"axis":"x","at_m":-2.002,"side":"xmin","inliers":61791}],"ceiling":{"height_m":2.6,"source":"not seen: default / tallest point"},"notes":[],"assumptions":["Only the front of each object is seen; depth (thickness) comes from a class prior.","Mass, friction and bounciness come from the class table, not from the photo.","Furniture is axis-aligned with the walls and fixed in place in the physics demo.","push_estimate is a static rule of thumb (push at mid-height); the simulated pusher replaces it."],"source":{"image":"image.png","segmentation":"synthetic","depth_model":"depth-anything/DA3METRIC-LARGE","focal":{"f35_mm":30,"source":"synthetic"},"gpu_peak_gb":{"depth":0,"segmentation":null}}}}}];
+
+// ---------- Physical properties per object type (used only when the JSON has no mass/friction) ----------
+const MATERIALS = {
+  book:      { density: 650,  friction: 0.50, restitution: 0.05, color: 0x8c3b3b },
+  mug:       { density: 550,  friction: 0.60, restitution: 0.10, color: 0xe8e2d6 },
+  bottle:    { density: 450,  friction: 0.45, restitution: 0.10, color: 0x5fa8d3 },
+  laptop:    { density: 1300, friction: 0.50, restitution: 0.05, color: 0x9aa0a6 },
+  block:     { density: 600,  friction: 0.60, restitution: 0.15, color: 0xd9a25f },
+  ball:      { density: 120,  friction: 0.70, restitution: 0.75, color: 0xd8e04a },
+  cardboard: { density: 60,   friction: 0.55, restitution: 0.10, color: 0xb88a57 },
+  box:       { density: 60,   friction: 0.55, restitution: 0.10, color: 0xb88a57 },
+  vase:      { density: 500,  friction: 0.55, restitution: 0.05, color: 0x3f7f7a },
+  frame:     { density: 700,  friction: 0.50, restitution: 0.05, color: 0x2f2f33 },
+  plant:     { density: 700,  friction: 0.60, restitution: 0.05, color: 0x4f8a3c },
+  candle:    { density: 900,  friction: 0.50, restitution: 0.05, color: 0xf2efe6 },
+  lamp:      { density: 80,   friction: 0.60, restitution: 0.05, color: 0x666b73 },
+  chair:     { density: 30,   friction: 0.50, restitution: 0.05, color: 0x7a6a55 },
+  soft:      { density: 50,   friction: 0.70, restitution: 0.05, color: 0x6a7fa0 },
+  plate:     { density: 800,  friction: 0.50, restitution: 0.05, color: 0xdddddd },
+  default:   { density: 500,  friction: 0.50, restitution: 0.10, color: 0xb0b4ba },
+};
+const VERDICT = {
+  safe:    { name: 'Safe',        color: 0x3fb36b, css: 'v-safe' },
+  tip:     { name: 'May tip',     color: 0xf0a530, css: 'v-tip' },
+  fall:    { name: 'May fall',    color: 0xe5484d, css: 'v-fall' },
+  heavy:   { name: 'Too heavy',   color: 0x5b8def, css: 'v-heavy' },
+  unreach: { name: 'Blocked',     color: 0x7d838c, css: 'v-unreach' },
+};
+const STATUS_TINT = { resting: 0x000000, moving: 0x2a2200, slid: 0x2a1500, rolled: 0x2a1500, toppled: 0x33000a, fell: 0x200835 };
+
+// Test thresholds (also written into safety_map.json)
+const TH = { fallDrop: 0.2, tipDeg: 40, approachGap: 0.05, settleSec: 1.0, holdSec: 0.25, retract: 0.06, afterSec: 2.0,
+             settleMoveH: 0.03, settleMoveV: 0.05, settleTilt: 15 };
+const PARK = { x: 0, y: -20, z: 0 };
+
+// ---------- Renderer / scene ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14161a);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 100);
+camera.position.set(2.6, 2.5, 4.3);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-0.2, 0.8, -0.6);
+controls.enableDamping = true;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xdde6ff, 0x3a3226, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(2.5, 5, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 18 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Physics ----------
+await RAPIER.init();
+document.getElementById('loading').remove();
+
+const DT = 1 / 120;
+const state = { g: 9.81, shakeAmp: 0.02, shakeUntil: 0, quake: false, paused: false, slow: false, colors: true };
+const cfg = { speed: 0.25, depth: 0.10, forceLimit: 25, heightFrac: 0.6, nDirs: 8 };
+let live = null, currentScene = null, results = null, settleInfo = null, selected = -1;
+
+const gravityVec = (g = state.g) => ({ x: 0, y: -g, z: 0 });
+const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...extra });
+
+// A kinematic part of the room (floor, walls, furniture). Kinematic so the room can be shaken.
+function addRoomBody(S, position, yawDeg, parts, color) {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(yawDeg || 0), 0));
+  const body = S.world.createRigidBody(
+    RAPIER.RigidBodyDesc.kinematicPositionBased()
+      .setTranslation(position[0], position[1], position[2])
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+  const group = new THREE.Group();
+  for (const p of parts) {
+    const [w, h, d] = p.size;
+    S.world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(...p.offset).setFriction(0.6), body);
+    if (S.render && p.visible !== false) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(p.color ?? color));
+      m.position.set(...p.offset);
+      m.castShadow = true; m.receiveShadow = true;
+      group.add(m);
+    }
+  }
+  group.position.set(...position); group.quaternion.copy(q);
+  if (S.render) S.group.add(group);
+  S.roomParts.push({ body, handle: body.handle, base: new THREE.Vector3(...position), group });
+}
+
+function furnitureParts(f) {
+  const [w, h, d] = f.size, t = 0.02;
+  if (f.kind === 'table') {
+    const legs = [], lx = w / 2 - 0.05, lz = d / 2 - 0.05;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1])
+      legs.push({ size: [0.05, h - 0.04, 0.05], offset: [sx * lx, (h - 0.04) / 2, sz * lz] });
+    return [{ size: [w, 0.04, d], offset: [0, h - 0.02, 0] }, ...legs];
+  }
+  if (f.kind === 'shelf') {
+    const parts = [
+      { size: [t, h, d], offset: [-w / 2 + t / 2, h / 2, 0] },
+      { size: [t, h, d], offset: [w / 2 - t / 2, h / 2, 0] },
+      { size: [w, h, t], offset: [0, h / 2, -d / 2 + t / 2] },
+      { size: [w, t, d], offset: [0, h - t / 2, 0] },
+    ];
+    for (const b of (f.boards || [])) parts.push({ size: [w - 2 * t, t, d - t], offset: [0, b - t / 2, t / 2] });
+    return parts;
+  }
+  return [{ size: [w, h, d], offset: [0, h / 2, 0] }]; // plain box
+}
+
+function hexColor(c, fallback) {
+  if (c == null) return fallback;
+  try { return new THREE.Color(c).getHex(); } catch { return fallback; }
+}
+
+function createSim(sceneData, render, gMag = state.g) {
+  const S = { world: new RAPIER.World(gravityVec(gMag)), roomParts: [], items: [], time: 0, render, group: new THREE.Group(), push: null };
+  S.world.timestep = DT;
+  const R = sceneData.room || { width: 6, depth: 5, height: 2.8 };
+  const W = R.width, D = R.depth, H = R.height, T = 0.2;
+  addRoomBody(S, [0, 0, 0], 0, [
+    { size: [W + 2 * T, T, D + 2 * T], offset: [0, -T / 2, 0], color: 0x6b5a48 },
+    { size: [W, H, T], offset: [0, H / 2, -D / 2 - T / 2], color: 0x3d434f },
+    { size: [T, H, D], offset: [-W / 2 - T / 2, H / 2, 0], color: 0x474e5c },
+    { size: [T, H, D], offset: [W / 2 + T / 2, H / 2, 0], visible: false },
+    { size: [W, H, T], offset: [0, H / 2, D / 2 + T / 2], visible: false },
+    { size: [W, T, D], offset: [0, H + T / 2, 0], visible: false },
+  ], 0x555555);
+  for (const f of sceneData.furniture || [])
+    addRoomBody(S, f.position, f.yaw, furnitureParts(f), hexColor(f.color, f.kind === 'shelf' ? 0x7a5634 : 0x8a6a4a));
+  for (const o of sceneData.objects || []) addObject(S, o);
+  // The virtual robot fingertip: a kinematic ball, parked far below the floor until a push starts.
+  const pb = S.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(PARK.x, PARK.y, PARK.z));
+  S.probe = { body: pb, handle: pb.handle, collider: null, r: 0 };
+  setProbeRadius(S, 0.02);
+  if (render) S.probe.mesh = makeProbeMesh();
+  return S;
+}
+
+function setProbeRadius(S, r) {
+  if (S.probe.collider && Math.abs(S.probe.r - r) < 1e-6) return;
+  if (S.probe.collider) S.world.removeCollider(S.probe.collider, false);
+  S.probe.collider = S.world.createCollider(
+    RAPIER.ColliderDesc.ball(r).setFriction(0.3).setRestitution(0)
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(0), S.probe.body);
+  S.probe.r = r;
+  if (S.probe.mesh) S.probe.mesh.scale.setScalar(r / 0.02);
+}
+
+function makeProbeMesh() {
+  const g = new THREE.Group();
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 20, 14), mat(0xff7a1a, { emissive: 0x552200 }));
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 12), mat(0xc9ced6, { metalness: 0.5, roughness: 0.4 }));
+  rod.rotation.x = Math.PI / 2; rod.position.z = 0.19;   // arm points back along +z, the group is turned to face the push
+  const wrist = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), mat(0x30343b));
+  wrist.position.z = 0.38;
+  for (const m of [tip, rod, wrist]) { m.castShadow = true; g.add(m); }
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+
+function addObject(S, o) {
+  const m = MATERIALS[o.class] || MATERIALS.default;
+  const [px, py, pz] = o.position;
+  let colDesc, geom, halfH, volume, h;
+  if (o.shape === 'sphere') {
+    const r = o.size[0] / 2; halfH = r; h = 2 * r; volume = 4 / 3 * Math.PI * r ** 3;
+    colDesc = RAPIER.ColliderDesc.ball(r); if (S.render) geom = new THREE.SphereGeometry(r, 24, 16);
+  } else if (o.shape === 'cylinder') {
+    const r = o.size[0] / 2; h = o.size[1]; halfH = h / 2; volume = Math.PI * r * r * h;
+    colDesc = RAPIER.ColliderDesc.cylinder(h / 2, r); if (S.render) geom = new THREE.CylinderGeometry(r, r, h, 24);
+  } else {
+    const [w, hh, d] = o.size; h = hh; halfH = hh / 2; volume = w * hh * d;
+    colDesc = RAPIER.ColliderDesc.cuboid(w / 2, hh / 2, d / 2); if (S.render) geom = new THREE.BoxGeometry(w, hh, d);
+  }
+  const mass = o.mass ?? m.density * volume;
+  const friction = o.friction ?? m.friction;
+  colDesc.setDensity(mass / volume).setFriction(friction).setRestitution(o.restitution ?? m.restitution);
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(o.yaw || 0), 0));
+  const body = S.world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(px, py + halfH + 0.001, pz)
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCcdEnabled(true));
+  const collider = S.world.createCollider(colDesc, body);
+  const it = { o, body, handle: body.handle, colHandle: collider.handle, mass, friction, halfH, h, shape: o.shape,
+               start: new THREE.Vector3(px, py + halfH + 0.001, pz), status: 'resting', worst: 'resting' };
+  if (S.render) {
+    const baseColor = hexColor(o.color, m.color);
+    const mesh = new THREE.Mesh(geom, mat(baseColor, { emissive: 0x000000 }));
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.userData.item = it; mesh.userData.baseColor = baseColor;
+    S.group.add(mesh);
+    it.mesh = mesh;
+  }
+  S.items.push(it);
+}
+
+// Rebuild JS handles after World.restoreSnapshot (handles survive, objects don't).
+function rebind(base, world) {
+  return {
+    world, time: base.S.time, render: false, push: null,
+    roomParts: base.S.roomParts.map((p) => ({ body: world.getRigidBody(p.handle), handle: p.handle, base: p.base })),
+    items: base.S.items.map((it) => ({ ...it, body: world.getRigidBody(it.handle) })),
+    probe: { body: world.getRigidBody(base.S.probe.handle), handle: base.S.probe.handle, collider: world.getCollider(base.S.probe.collider.handle), r: base.S.probe.r },
+  };
+}
+
+// ---------- Pose helpers ----------
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+function upOf(body, out = new THREE.Vector3()) {
+  const r = body.rotation(); _q.set(r.x, r.y, r.z, r.w);
+  return out.set(0, 1, 0).applyQuaternion(_q);
+}
+function poseOf(it) {
+  const p = it.body.translation();
+  return { p: new THREE.Vector3(p.x, p.y, p.z), up: upOf(it.body) };
+}
+const angleDeg = (a, b) => THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(a.dot(b), -1, 1)));
+
+// Distance from the object's centre to its surface along horizontal unit vector u (where a push
+// aimed at the centre first touches it).
+function surfaceDist(it, u) {
+  const r = it.body.rotation(); _q.set(r.x, r.y, r.z, r.w);
+  const o = it.o, axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)].map((a) => a.applyQuaternion(_q));
+  if (o.shape === 'sphere') return o.size[0] / 2;
+  if (o.shape === 'cylinder') {
+    const c = Math.abs(u.dot(axes[1])), rad = o.size[0] / 2, hh = o.size[1] / 2;
+    return Math.min(c < 1e-6 ? Infinity : hh / c, c > 1 - 1e-6 ? Infinity : rad / Math.sqrt(1 - c * c));
+  }
+  const half = o.size.map((x) => x / 2);
+  return Math.min(...axes.map((a, i) => { const c = Math.abs(u.dot(a)); return c < 1e-6 ? Infinity : half[i] / c; }));
+}
+function supportDist(it, u) {
+  const r = it.body.rotation(); _q.set(r.x, r.y, r.z, r.w);
+  const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(_q), ay = new THREE.Vector3(0, 1, 0).applyQuaternion(_q), az = new THREE.Vector3(0, 0, 1).applyQuaternion(_q);
+  const o = it.o;
+  if (o.shape === 'sphere') return o.size[0] / 2;
+  if (o.shape === 'cylinder') {
+    const c = Math.abs(u.dot(ay)), rad = o.size[0] / 2;
+    return rad * Math.sqrt(Math.max(0, 1 - c * c)) + (o.size[1] / 2) * c;
+  }
+  const [w, h, d] = o.size;
+  return Math.abs(u.dot(ax)) * w / 2 + Math.abs(u.dot(ay)) * h / 2 + Math.abs(u.dot(az)) * d / 2;
+}
+function vertExtent(it) {   // half height of the posed object along world y
+  const r = it.body.rotation(); _q.set(r.x, r.y, r.z, r.w);
+  const o = it.o, ay = new THREE.Vector3(0, 1, 0).applyQuaternion(_q);
+  if (o.shape === 'sphere') return o.size[0] / 2;
+  if (o.shape === 'cylinder') { const c = Math.abs(ay.y); return o.size[0] / 2 * Math.sqrt(Math.max(0, 1 - c * c)) + o.size[1] / 2 * c; }
+  const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(_q), az = new THREE.Vector3(0, 0, 1).applyQuaternion(_q);
+  const [w, h, d] = o.size;
+  return Math.abs(ax.y) * w / 2 + Math.abs(ay.y) * h / 2 + Math.abs(az.y) * d / 2;
+}
+
+const DIR_NAMES = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left'];
+function direction(k, n) {
+  const idx = k * (8 / n), a = idx * Math.PI / 4;
+  const from = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));   // front = +z (camera side), right = +x
+  return { name: DIR_NAMES[idx], angle: idx * 45, from, push: from.clone().negate() };
+}
+
+// Plan one push of item idx from direction k: returns {blocked:true} or a plan for the probe.
+function planPush(S, idx, k, n, c = cfg) {
+  const it = S.items[idx], dir = direction(k, n);
+  const { p } = poseOf(it);
+  const hv = vertExtent(it), hgt = 2 * hv, bottom = p.y - hv;
+  const r = THREE.MathUtils.clamp(0.4 * hgt, 0.006, 0.02);
+  const y = Math.max(bottom + c.heightFrac * hgt, bottom + r + 0.004);
+  setProbeRadius(S, r);
+  const ball = new RAPIER.Ball(r * 0.9), rot = { x: 0, y: 0, z: 0, w: 1 };
+  const overlaps = (q, flags, exclude) => {
+    let hit = false;
+    S.world.intersectionsWithShape({ x: q.x, y: q.y, z: q.z }, rot, ball, () => { hit = true; return false; }, flags, undefined, undefined, exclude);
+    return hit;
+  };
+  const centre = new THREE.Vector3(p.x, y, p.z), surf = surfaceDist(it, dir.from) + r;
+  // The robot can't start inside, or move through, walls and furniture. If a neighbouring object sits
+  // where the fingertip would start, start closer (down to 5 mm); if it still doesn't fit, the side is blocked.
+  let why = 'wall or furniture';
+  for (const gap of [TH.approachGap, 0.03, 0.015, 0.005]) {
+    const start = centre.clone().addScaledVector(dir.from, surf + gap);
+    let fixedHit = false; why = 'wall or furniture';
+    for (let s = 0; s <= 4 && !fixedHit; s++)
+      fixedHit = overlaps(start.clone().addScaledVector(dir.push, gap * s / 4), RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, S.probe.body);
+    // The arm reaches in horizontally from the same side: it needs ~35 cm of free space behind the fingertip.
+    const armBall = new RAPIER.Ball(0.01);
+    for (let s = 0.04; s <= 0.35 && !fixedHit; s += 0.03) {
+      const q = start.clone().addScaledVector(dir.from, s);
+      S.world.intersectionsWithShape({ x: q.x, y: q.y, z: q.z }, rot, armBall, () => { fixedHit = true; return false; }, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, undefined, S.probe.body);
+      if (fixedHit) why = 'no room for the arm';
+    }
+    if (fixedHit) { if (why !== 'no room for the arm') why = 'wall or furniture'; break; }
+    if (overlaps(start, RAPIER.QueryFilterFlags.EXCLUDE_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, it.body)) { why = 'neighbouring object'; continue; }
+    return { blocked: false, dir, idx, r, start, travel: gap + c.depth, speed: c.speed, t: 0, done: false };
+  }
+  return { blocked: true, why, dir, idx };
+}
+
+function probeTarget(P) {
+  const t1 = P.travel / P.speed, t2 = t1 + TH.holdSec, t3 = t2 + TH.retract / P.speed;
+  if (P.t <= t1) return P.start.clone().addScaledVector(P.dir.push, P.speed * P.t);
+  if (P.t <= t2) return P.start.clone().addScaledVector(P.dir.push, P.travel);
+  if (P.t <= t3) return P.start.clone().addScaledVector(P.dir.push, P.travel - P.speed * (P.t - t2));
+  return null;
+}
+function startPush(S, P) {
+  S.push = P;
+  S.probe.body.setTranslation({ x: P.start.x, y: P.start.y, z: P.start.z }, true);
+  S.probe.body.setNextKinematicTranslation({ x: P.start.x, y: P.start.y, z: P.start.z });
+  for (const it of S.items) it.body.wakeUp();
+}
+function stepProbe(S) {
+  const P = S.push; if (!P || P.done) return;
+  P.t += DT;
+  const q = probeTarget(P);
+  if (q) S.probe.body.setNextKinematicTranslation({ x: q.x, y: q.y, z: q.z });
+  else { P.done = true; S.probe.body.setTranslation(PARK, false); S.probe.body.setNextKinematicTranslation(PARK); }
+}
+
+// ---------- Stepping ----------
+const SHAKE_HZ = 2.5;
+function stepSim(S, A, queue) {
+  const t = S.time, w = 2 * Math.PI * SHAKE_HZ;
+  if (A > 0 || S.wasShaking) {
+    const off = A > 0 ? new THREE.Vector3(A * Math.sin(w * t), A * 0.25 * Math.sin(2.1 * w * t), A * Math.sin(0.8 * w * t + 1.3)) : new THREE.Vector3();
+    for (const p of S.roomParts) { const x = p.base.clone().add(off); p.body.setNextKinematicTranslation({ x: x.x, y: x.y, z: x.z }); }
+    if (A > 0) for (const it of S.items) it.body.wakeUp();
+    S.wasShaking = A > 0;
+  }
+  stepProbe(S);
+  if (queue) S.world.step(queue); else S.world.step();
+  S.time += DT;
+}
+
+// ---------- Phase 2 check: does the reconstructed room stay still on its own? ----------
+function settleCheck(sceneData) {
+  const S = createSim(sceneData, false);
+  for (let i = 0; i < Math.round(3 / DT); i++) stepSim(S, 0);
+  const moved = [];
+  for (const it of S.items) {
+    const { p, up } = poseOf(it);
+    const dh = Math.hypot(p.x - it.start.x, p.z - it.start.z), dv = it.start.y - p.y, tilt = angleDeg(up, new THREE.Vector3(0, 1, 0));
+    if (dh > TH.settleMoveH || dv > TH.settleMoveV || (it.shape !== 'sphere' && tilt > TH.settleTilt))
+      moved.push({ label: it.o.label, slid_m: +dh.toFixed(3), drop_m: +dv.toFixed(3), tilt_deg: +tilt.toFixed(1) });
+  }
+  const out = { seconds: 3, objects: S.items.length, at_rest: S.items.length - moved.length, moved };
+  S.world.free();
+  return out;
+}
+
+// ---------- The push test ----------
+function prepareBase(sceneData) {
+  const S = createSim(sceneData, false);
+  for (let i = 0; i < Math.round(TH.settleSec / DT); i++) stepSim(S, 0);
+  const baseline = S.items.map((it) => poseOf(it));
+  return { S, baseline, snap: S.world.takeSnapshot() };
+}
+
+function median(a) { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+
+function runPush(base, idx, k, n, c = cfg) {
+  const world = RAPIER.World.restoreSnapshot(base.snap);
+  world.timestep = DT;
+  const S = rebind(base, world);
+  const P = planPush(S, idx, k, n, c);
+  const dir = P.dir;
+  if (P.blocked) { world.free(); return { from: dir.name, angle_deg: dir.angle, outcome: 'blocked', blocked_by: P.why, knocked: [] }; }
+  const it = S.items[idx], b0 = base.baseline[idx];
+  const queue = new RAPIER.EventQueue(true);
+  startPush(S, P);
+  const forces = [];
+  let maxTilt = 0, peakSpeed = 0, touchedOther = false;
+  const probeCol = S.probe.collider.handle;
+  const maxSteps = Math.round((P.travel / P.speed + TH.holdSec + TH.retract / P.speed + TH.afterSec) / DT);
+  for (let i = 0; i < maxSteps; i++) {
+    stepSim(S, 0, queue);
+    queue.drainContactForceEvents((e) => {
+      const a = e.collider1(), b = e.collider2();
+      if (a !== probeCol && b !== probeCol) return;
+      const other = a === probeCol ? b : a;
+      if (other === it.colHandle) forces.push(e.totalForceMagnitude());
+      else touchedOther = true;
+    });
+    const v = it.body.linvel();
+    peakSpeed = Math.max(peakSpeed, Math.hypot(v.x, v.y, v.z));
+    maxTilt = Math.max(maxTilt, angleDeg(upOf(it.body, _v), b0.up));
+    if (P.done && i % 12 === 0 && S.items.every((x) => x.body.isSleeping() || Math.hypot(...Object.values(x.body.linvel())) < 0.005)) break;
+  }
+  const { p, up } = poseOf(it);
+  const slide = Math.hypot(p.x - b0.p.x, p.z - b0.p.z), drop = b0.p.y - p.y, finalTilt = angleDeg(up, b0.up);
+  const fell = drop > TH.fallDrop;
+  const tipped = !fell && it.shape !== 'sphere' && finalTilt > TH.tipDeg;
+  const knocked = [];
+  S.items.forEach((x, j) => {
+    if (j === idx) return;
+    const q = poseOf(x), bj = base.baseline[j];
+    const dj = bj.p.y - q.p.y, tj = angleDeg(q.up, bj.up);
+    if (dj > TH.fallDrop) knocked.push({ label: x.o.label, what: 'fell' });
+    else if (x.shape !== 'sphere' && tj > TH.tipDeg) knocked.push({ label: x.o.label, what: 'tipped' });
+  });
+  const touched = forces.length > 0;
+  // Judge "too heavy" from the first ~0.12 s of contact (skipping the first-touch spike): later forces can
+  // include pinning an object that has already tipped over, which is not about its weight.
+  const force = median(forces.slice(1, 16));
+  let outcome;
+  if (!touched && !knocked.length && slide < 0.005) outcome = touchedOther ? 'hit other first' : 'missed';
+  else if (touched && force > c.forceLimit)
+    // Robot stalls. If the force is far above what sliding this object (plus anything on it) should take,
+    // it is being pushed into a wall, furniture or a row of other objects.
+    outcome = force > 2.5 * it.friction * it.mass * Math.abs(S.world.gravity.y) + 10 ? 'jammed' : 'stall';
+  else if (fell) outcome = 'fell';
+  else if (knocked.some((x) => x.what === 'fell')) outcome = 'knocked other off';
+  else if (tipped) outcome = 'tipped';
+  else if (knocked.length) outcome = 'tipped other';
+  else if (slide > 0.01 || (it.shape === 'sphere' && slide > 0.005)) outcome = it.shape === 'sphere' ? 'rolled' : 'slid';
+  else outcome = 'held';
+  world.free(); queue.free();
+  return {
+    from: dir.name, angle_deg: dir.angle, outcome,
+    push_force_N: +force.toFixed(1), slide_m: +slide.toFixed(3), max_tilt_deg: +maxTilt.toFixed(1), final_tilt_deg: +finalTilt.toFixed(1),
+    drop_m: +Math.max(0, drop).toFixed(3), peak_speed_mps: +peakSpeed.toFixed(2), impact_J: +(0.5 * it.mass * peakSpeed ** 2).toFixed(2),
+    knocked,
+  };
+}
+
+function scoreObject(it, dirs, unstable, c = cfg) {
+  const reach = dirs.filter((d) => !['blocked', 'missed', 'hit other first'].includes(d.outcome));
+  const moving = reach.filter((d) => d.outcome !== 'stall' && d.outcome !== 'jammed');
+  const n = dirs.length, cnt = (f) => dirs.filter(f).length;
+  const reasons = [];
+  let verdict;
+  if (!reach.length) { verdict = 'unreach'; reasons.push(`no side reachable (${cnt((d) => d.blocked_by === 'wall or furniture')} blocked by walls or furniture, ${cnt((d) => d.outcome !== 'blocked' || d.blocked_by !== 'wall or furniture')} by neighbouring objects)`); }
+  else if (!moving.length && reach.some((d) => d.outcome === 'stall')) { verdict = 'heavy'; reasons.push(`needs ${Math.min(...reach.filter((d) => d.outcome === 'stall').map((d) => d.push_force_N)).toFixed(0)} N or more, limit ${c.forceLimit} N`); }
+  else if (!moving.length) { verdict = 'unreach'; reasons.push('every reachable side pushes it into a wall, furniture or other objects'); }
+  else {
+    const nf = cnt((d) => d.outcome === 'fell'), nk = cnt((d) => d.outcome === 'knocked other off');
+    const nt = cnt((d) => d.outcome === 'tipped'), nto = cnt((d) => d.outcome === 'tipped other');
+    if (nf || nk) {
+      verdict = 'fall';
+      if (nf) reasons.push(`falls off when pushed from ${dirs.filter((d) => d.outcome === 'fell').map((d) => d.from).join(', ')}`);
+      if (nk) reasons.push(`knocks off ${[...new Set(dirs.flatMap((d) => d.knocked.filter((x) => x.what === 'fell').map((x) => x.label)))].join(', ')}`);
+    } else if (nt || nto) {
+      verdict = 'tip';
+      if (nt) reasons.push(`tips over when pushed from ${dirs.filter((d) => d.outcome === 'tipped').map((d) => d.from).join(', ')}`);
+      if (nto) reasons.push(`tips ${[...new Set(dirs.flatMap((d) => d.knocked.map((x) => x.label)))].join(', ')}`);
+    } else {
+      verdict = 'safe';
+      const ms = Math.max(...moving.map((d) => d.slide_m));
+      reasons.push(ms > 0.01 ? `slides up to ${(ms * 100).toFixed(0)} cm` : 'barely moves');
+    }
+    const stalls = cnt((d) => d.outcome === 'stall'), jams = cnt((d) => d.outcome === 'jammed');
+    if (stalls) reasons.push(`too heavy from ${stalls}/${n} sides`);
+    if (jams) reasons.push(`jams against something from ${jams}/${n} sides`);
+  }
+  const blocked = cnt((d) => d.outcome === 'blocked');
+  if (blocked && verdict !== 'unreach') reasons.push(`${blocked}/${n} sides blocked`);
+  if (unstable) reasons.push('moved on its own before any push (check the reconstruction)');
+  const okDirs = moving.filter((d) => ['slid', 'rolled', 'held'].includes(d.outcome)).sort((a, b) => a.slide_m - b.slide_m || a.max_tilt_deg - b.max_tilt_deg);
+  const worst = [...dirs].sort((a, b) => severity(b) - severity(a))[0];
+  return {
+    verdict, reasons,
+    safest_direction: okDirs[0]?.from ?? null,
+    worst_direction: worst?.from ?? null,
+    push_force_N_median: +median(reach.map((d) => d.push_force_N)).toFixed(1),
+    max_slide_m: moving.length ? Math.max(...moving.map((d) => d.slide_m)) : 0,
+    max_tilt_deg: moving.length ? Math.max(...moving.map((d) => d.max_tilt_deg)) : 0,
+    max_impact_J: moving.length ? Math.max(...moving.map((d) => d.impact_J)) : 0,
+  };
+}
+function severity(d) {
+  return { 'fell': 6, 'knocked other off': 5, 'tipped': 4, 'tipped other': 3, 'stall': 2, 'jammed': 2, 'slid': 1 + d.slide_m, 'rolled': 1 + d.slide_m, 'held': 1 }[d.outcome] ?? 0;
+}
+
+async function runAll(sceneData = currentScene, c = cfg, onProgress = () => {}) {
+  const t0 = performance.now();
+  const base = prepareBase(sceneData);
+  const n = c.nDirs, out = [];
+  const unstableSet = new Set((settleInfo?.moved || []).map((m) => m.label));
+  for (let i = 0; i < base.S.items.length; i++) {
+    const it = base.S.items[i], dirs = [];
+    for (let k = 0; k < n; k++) dirs.push(runPush(base, i, k, n, c));
+    const score = scoreObject(it, dirs, unstableSet.has(it.o.label), c);
+    out.push({ index: i, label: it.o.label, class: it.o.class ?? null, shape: it.shape, mass_kg: +it.mass.toFixed(3), friction: it.friction,
+               position: it.o.position, support: it.o.support ?? null, ...score, directions: dirs });
+    onProgress((i + 1) / base.S.items.length);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  base.S.world.free();
+  return { results: out, seconds: (performance.now() - t0) / 1000 };
+}
+
+// ---------- Live world ----------
+function buildWorld(sceneData, { frame = false } = {}) {
+  currentScene = sceneData;
+  if (live) { scene.remove(live.group); if (live.probe.mesh) scene.remove(live.probe.mesh); live.world.free(); }
+  live = createSim(sceneData, true);
+  state.shakeUntil = 0;   // a new or reset world starts its clock at 0
+  scene.add(live.group);
+  applyColors();
+  if (frame) frameCamera(sceneData);
+}
+
+function frameCamera(sd) {
+  const pts = [...(sd.objects || []), ...(sd.furniture || [])].map((o) => o.position);
+  const R = sd.room || { width: 6, depth: 5 };
+  const c = pts.length ? pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length, a[2] + p[2] / pts.length], [0, 0, 0]) : [0, 0, 0];
+  controls.target.set(c[0], Math.max(0.4, c[1] + 0.3), c[2]);
+  const spread = Math.max(1.5, ...pts.map((p) => Math.hypot(p[0] - c[0], p[2] - c[2])));
+  const dist = Math.min(spread * 1.6 + 1.6, Math.max(R.width, R.depth) * 1.1);
+  camera.position.copy(controls.target).add(new THREE.Vector3(0.45, 0.6, 1).normalize().multiplyScalar(dist));
+  controls.update();
+}
+function photoView() {
+  const cam = currentScene?.twin?.camera;
+  if (!cam) { frameCamera(currentScene); return; }
+  camera.position.set(...cam.position);
+  const R = cam.R_cam_to_room;   // camera looks along its -z
+  const f = new THREE.Vector3(-R[0][2], -R[1][2], -R[2][2]);
+  controls.target.copy(camera.position).addScaledVector(f, 2);
+  controls.update();
+}
+
+function applyColors() {
+  if (!live) return;
+  live.items.forEach((it, i) => {
+    const r = results?.[i];
+    it.mesh.material.color.setHex(state.colors && r ? VERDICT[r.verdict].color : it.mesh.userData.baseColor);
+  });
+}
+
+// ---------- UI ----------
+const $ = (id) => document.getElementById(id);
+const fmtMass = (m) => m < 1 ? (m * 1000).toFixed(0) + ' g' : m.toFixed(1) + ' kg';
+const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+function keyNumber(r) {
+  const n = r.directions.length, c = (o) => r.directions.filter((d) => o.includes(d.outcome)).length;
+  if (r.verdict === 'fall') return `${c(['fell', 'knocked other off'])}/${n} sides`;
+  if (r.verdict === 'tip') return `${c(['tipped', 'tipped other'])}/${n} sides`;
+  if (r.verdict === 'heavy') return `≥ ${Math.min(...r.directions.filter((d) => d.outcome === 'stall').map((d) => d.push_force_N)).toFixed(0)} N`;
+  if (r.verdict === 'unreach') return `${c(['blocked', 'jammed'])}/${n} blocked`;
+  if (r.verdict === 'safe') return `≤ ${(r.max_slide_m * 100).toFixed(0)} cm`;
+  return '–';
+}
+
+function renderTable() {
+  const tbl = $('objTable');
+  tbl.innerHTML = '<tr><th>Object</th><th style="text-align:right">Mass</th><th>Verdict</th><th style="text-align:right">Key</th></tr>';
+  const order = live.items.map((_, i) => i);
+  if (results) order.sort((a, b) => ['fall', 'tip', 'heavy', 'unreach', 'safe'].indexOf(results[a].verdict) - ['fall', 'tip', 'heavy', 'unreach', 'safe'].indexOf(results[b].verdict));
+  for (const i of order) {
+    const it = live.items[i], r = results?.[i];
+    const tr = document.createElement('tr');
+    tr.className = 'obj' + (i === selected ? ' sel' : '');
+    tr.innerHTML = `<td>${esc(it.o.label)}</td><td class="m">${fmtMass(it.mass)}</td>` +
+      `<td><span class="tag ${r ? VERDICT[r.verdict].css : 'v-none'}">${r ? VERDICT[r.verdict].name : 'not tested'}</span></td>` +
+      `<td class="m">${r ? keyNumber(r) : ''}</td>`;
+    tr.title = r ? r.reasons.join('; ') : 'Run the push test first';
+    tr.addEventListener('click', () => selectObject(i, true));
+    tbl.appendChild(tr);
+  }
+  const n = { safe: 0, tip: 0, fall: 0, heavy: 0 };
+  if (results) for (const r of results) if (r.verdict in n) n[r.verdict]++;
+  $('nSafe').textContent = results ? n.safe : '–'; $('nTip').textContent = results ? n.tip : '–';
+  $('nFall').textContent = results ? n.fall : '–'; $('nHeavy').textContent = results ? n.heavy : '–';
+}
+
+function selectObject(i, doReplay) {
+  selected = i;
+  renderTable();
+  const r = results?.[i], it = live.items[i];
+  if (!r) { $('detail').innerHTML = `<p class="hint">${esc(it.o.label)}: run the push test first.</p>`; return; }
+  let html = `<b>${esc(r.label)}</b> · ${fmtMass(r.mass_kg)} · <span class="tag ${VERDICT[r.verdict].css}">${VERDICT[r.verdict].name}</span>` +
+    `<p class="hint" style="margin:4px 0">${esc(r.reasons.join('; '))}.` + (r.safest_direction ? ` Safest side to push from: <b>${r.safest_direction}</b>.` : '') + `</p>` +
+    '<table><tr><th>From</th><th>Result</th><th style="text-align:right">Slide</th><th style="text-align:right">Tilt</th><th style="text-align:right">Force</th></tr>';
+  for (const d of r.directions) {
+    html += `<tr><td>${d.from}</td><td>${d.outcome}${d.blocked_by ? ' (' + d.blocked_by + ')' : ''}${d.knocked?.length ? ' (' + esc(d.knocked.map((x) => x.label + ' ' + x.what).join(', ')) + ')' : ''}</td>` +
+      (d.outcome === 'blocked' ? '<td></td><td></td><td></td>' :
+       `<td class="m">${(d.slide_m * 100).toFixed(0)} cm</td><td class="m">${d.max_tilt_deg.toFixed(0)}°</td><td class="m">${d.push_force_N.toFixed(0)} N</td>`) + '</tr>';
+  }
+  html += '</table><div class="btns"><button id="replayWorst">Replay worst push</button>' + (r.safest_direction ? '<button id="replaySafe">Replay safest push</button>' : '') + '</div>';
+  $('detail').innerHTML = html;
+  $('replayWorst').onclick = () => replay(i, r.worst_direction);
+  if (r.safest_direction) $('replaySafe').onclick = () => replay(i, r.safest_direction);
+  if (doReplay) replay(i, r.worst_direction);
+}
+
+// Re-run one push live in the main view, with the robot fingertip visible.
+function replay(i, dirName) {
+  const n = results ? results[i].directions.length : cfg.nDirs;
+  const k = [...Array(n).keys()].find((kk) => direction(kk, n).name === dirName);
+  if (k == null) return;
+  buildWorld(currentScene);
+  for (let s = 0; s < Math.round(TH.settleSec / DT); s++) stepSim(live, 0);
+  const P = planPush(live, i, k, n, cfg);
+  if (P.blocked) { logLine(`${live.items[i].o.label}: side "${dirName}" is blocked by a ${P.why}`); return; }
+  startPush(live, P);
+  live.probe.mesh.visible = true;
+  const p = live.items[i].body.translation();
+  controls.target.set(p.x, p.y, p.z);
+  logLine(`Replay: push ${live.items[i].o.label} from ${dirName} at ${cfg.speed} m/s`);
+}
+
+function logLine(text) {
+  const div = document.createElement('div');
+  div.textContent = `t=${live ? live.time.toFixed(1) : 0}s  ${text}`;
+  $('log').prepend(div);
+}
+
+function showSettle() {
+  const s = settleInfo, el = $('settle');
+  el.className = 'check ' + (s.moved.length ? 'warn' : 'ok');
+  el.innerHTML = s.moved.length
+    ? `<b>Phase 2 check:</b> ${s.at_rest}/${s.objects} objects stay at rest for 3 s. Moved on their own: ${esc(s.moved.map((m) => m.label).join(', '))}. ${s.moved.length === 1 ? 'Its' : 'Their'} reconstructed size, position or support is probably off.`
+    : `<b>Phase 2 check:</b> all ${s.objects} objects stay at rest for 3 s in Rapier. The twin loads as a stable physics scene.`;
+}
+
+function loadScene(sd, label) {
+  results = null; selected = -1; $('detail').innerHTML = '';
+  $('progress').firstChild.style.width = '0';
+  buildWorld(sd, { frame: true });
+  settleInfo = settleCheck(sd);
+  showSettle();
+  renderTable();
+  $('log').innerHTML = '';
+  logLine(`Loaded ${label || sd.name || 'scene'} (${(sd.objects || []).length} objects, ${(sd.furniture || []).length} furniture)`);
+}
+
+function sliderLabels() {
+  $('spVal').textContent = cfg.speed.toFixed(2) + ' m/s';
+  $('dpVal').textContent = (cfg.depth * 100).toFixed(0) + ' cm';
+  $('flVal').textContent = cfg.forceLimit + ' N';
+  $('phVal').textContent = Math.round(cfg.heightFrac * 100) + '%';
+}
+$('sp').addEventListener('input', (e) => { cfg.speed = +e.target.value; sliderLabels(); });
+$('dp').addEventListener('input', (e) => { cfg.depth = +e.target.value / 100; sliderLabels(); });
+$('fl').addEventListener('input', (e) => { cfg.forceLimit = +e.target.value; sliderLabels(); });
+$('ph').addEventListener('input', (e) => { cfg.heightFrac = +e.target.value / 100; sliderLabels(); });
+$('nd').addEventListener('change', (e) => { cfg.nDirs = +e.target.value; });
+
+let lastRun = null;
+$('run').addEventListener('click', async () => {
+  $('run').disabled = true;
+  const bar = $('progress').firstChild;
+  const r = await runAll(currentScene, cfg, (f) => { bar.style.width = (f * 100).toFixed(0) + '%'; });
+  results = r.results;
+  lastRun = { cfg: { ...cfg }, g: state.g, seconds: r.seconds, at: new Date().toISOString() };
+  $('runInfo').textContent = `Ran ${results.length * cfg.nDirs} pushes in ${r.seconds.toFixed(1)} s. Click a row on the right to replay that object's worst push.`;
+  buildWorld(currentScene);
+  renderTable();
+  $('run').disabled = false;
+});
+$('clear').addEventListener('click', () => { results = null; selected = -1; $('detail').innerHTML = ''; $('progress').firstChild.style.width = '0'; applyColors(); renderTable(); });
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function safetyMap() {
+  if (!results) return null;
+  const sum = { safe: 0, tip: 0, fall: 0, heavy: 0, unreach: 0 };
+  for (const r of results) sum[r.verdict]++;
+  return {
+    format: 'safety_map/v1',
+    scene: currentScene.name ?? null,
+    created: lastRun.at,
+    engine: 'Rapier 0.21 (rapier3d-compat) in the browser, 120 Hz',
+    gravity_mps2: lastRun.g,
+    pusher: { tool: 'kinematic ball fingertip (radius 6-20 mm, scaled to object height) on a horizontal arm that needs 35 cm of free space', speed_mps: lastRun.cfg.speed, push_depth_m: lastRun.cfg.depth,
+              force_limit_N: lastRun.cfg.forceLimit, push_height_frac: lastRun.cfg.heightFrac, directions: lastRun.cfg.nDirs,
+              approach_gap_m: TH.approachGap, hold_s: TH.holdSec, observe_after_s: TH.afterSec,
+              direction_frame: 'front = +z (camera side), right = +x, back = -z (back wall)' },
+    thresholds: { fall_if_drop_m: TH.fallDrop, tip_if_tilt_deg: TH.tipDeg, too_heavy_if_median_push_force_over_N: lastRun.cfg.forceLimit,
+                  jammed_if_force_over: '2.5 x friction x mass x g + 10 N' },
+    settle_check: settleInfo,
+    summary: sum,
+    legend: Object.fromEntries(Object.entries(VERDICT).map(([k, v]) => [k, { name: v.name, color: '#' + v.color.toString(16).padStart(6, '0') }])),
+    objects: results.map((r) => ({ ...r, verdict_name: VERDICT[r.verdict].name })),
+    run_seconds: +lastRun.seconds.toFixed(2),
+  };
+}
+function reportMd() {
+  const m = safetyMap(); if (!m) return null;
+  const L = [];
+  L.push(`# Robot push safety report`, '', `Scene: **${m.scene ?? 'unnamed'}**  `, `Created: ${m.created} with ${m.engine}`, '');
+  L.push(`## Summary`, '', `| Safe | May tip | May fall | Too heavy | Blocked |`, `|---|---|---|---|---|`,
+         `| ${m.summary.safe} | ${m.summary.tip} | ${m.summary.fall} | ${m.summary.heavy} | ${m.summary.unreach} |`, '');
+  const s = m.settle_check;
+  L.push(`**Phase 2 check:** ${s.at_rest}/${s.objects} objects stay at rest for ${s.seconds} s with no push` + (s.moved.length ? ` (moved on their own: ${s.moved.map((x) => x.label).join(', ')}).` : '.'), '');
+  L.push(`## Virtual pusher`, '',
+    `- Tool: ${m.pusher.tool}`,
+    `- ${m.pusher.directions} directions per object, ${m.pusher.speed_mps} m/s, ${m.pusher.push_depth_m * 100} cm past first touch, at ${Math.round(m.pusher.push_height_frac * 100)}% of object height`,
+    `- Force limit ${m.pusher.force_limit_N} N (above this the robot is assumed to stop: "too heavy", or "jammed" when the force is far more than sliding the object should need)`,
+    `- Gravity ${m.gravity_mps2} m/s². Fell = dropped more than ${m.thresholds.fall_if_drop_m} m; tipped = ends tilted more than ${m.thresholds.tip_if_tilt_deg}°`,
+    `- Directions: ${m.pusher.direction_frame}`, '');
+  L.push(`## Objects`, '', `| Object | Mass | Verdict | Why | Safest side | Median push force |`, `|---|---|---|---|---|---|`);
+  const order = ['fall', 'tip', 'heavy', 'unreach', 'safe'];
+  for (const r of [...m.objects].sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict)))
+    L.push(`| ${r.label} | ${fmtMass(r.mass_kg)} | ${r.verdict_name} | ${r.reasons.join('; ')} | ${r.safest_direction ?? '-'} | ${r.push_force_N_median} N |`);
+  L.push('', `## Limits`, '',
+    `- Shapes are simple boxes, cylinders and spheres from one photo; the hidden back of each object is guessed.`,
+    `- Mass and friction come from a class table, not from the photo, so "too heavy" depends on those guesses.`,
+    `- The robot fingertip is an ideal position-controlled probe; "too heavy" is decided from the measured push force after the run, not by stopping the probe.`,
+    `- Furniture is fixed in place. Only the fingertip touches things in the physics; the arm is only checked for free space (35 cm, straight back from the fingertip).`, '');
+  return L.join('\n');
+}
+$('saveMap').addEventListener('click', () => { const m = safetyMap(); if (!m) return alertRun(); download('safety_map.json', JSON.stringify(m, null, 2), 'application/json'); });
+$('saveReport').addEventListener('click', () => { const r = reportMd(); if (!r) return alertRun(); download('safety_report.md', r, 'text/markdown'); });
+$('saveScene').addEventListener('click', () => download('room_scene.json', JSON.stringify(currentScene, null, 2), 'application/json'));
+function alertRun() { logLine('Run the push test first, then export.'); }
+
+$('g').addEventListener('input', (e) => { state.g = +e.target.value; $('gVal').textContent = state.g.toFixed(2) + ' m/s²'; live.world.gravity = gravityVec(); for (const it of live.items) it.body.wakeUp(); });
+document.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => { $('g').value = b.dataset.g; $('g').dispatchEvent(new Event('input')); }));
+function shakeLabel() {
+  const peak = state.shakeAmp * (2 * Math.PI * SHAKE_HZ) ** 2;
+  $('shVal').textContent = `${(state.shakeAmp * 100).toFixed(1)} cm · ${(peak / 9.81).toFixed(2)} g`;
+}
+$('sh').addEventListener('input', (e) => { state.shakeAmp = +e.target.value / 100; shakeLabel(); });
+$('shake').addEventListener('click', () => { state.shakeUntil = live.time + 3; });
+$('quake').addEventListener('click', (e) => { state.quake = !state.quake; e.target.classList.toggle('on', state.quake); });
+$('pause').addEventListener('click', (e) => { state.paused = !state.paused; e.target.textContent = state.paused ? 'Play' : 'Pause'; });
+$('slow').addEventListener('click', (e) => { state.slow = !state.slow; e.target.classList.toggle('on', state.slow); });
+$('reset').addEventListener('click', () => buildWorld(currentScene));
+$('colors').addEventListener('click', (e) => { state.colors = !state.colors; e.target.classList.toggle('on', state.colors); applyColors(); });
+$('photoCam').addEventListener('click', photoView);
+$('load').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => e.target.files[0] && loadFile(e.target.files[0]));
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+async function loadFile(f) {
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.objects)) throw new Error('no "objects" list');
+    const opt = document.createElement('option'); opt.value = 'file:' + BUILTIN.length; opt.textContent = 'File: ' + f.name;
+    BUILTIN.push({ title: 'File: ' + f.name, scene: data });
+    $('sceneSel').appendChild(opt); $('sceneSel').value = opt.value;
+    loadScene(data, f.name);
+  } catch (err) { logLine('Could not read scene: ' + err.message); }
+}
+BUILTIN.forEach((b, i) => { const o = document.createElement('option'); o.value = 'file:' + i; o.textContent = b.title; $('sceneSel').appendChild(o); });
+$('sceneSel').addEventListener('change', (e) => { const b = BUILTIN[+e.target.value.split(':')[1]]; loadScene(b.scene, b.title); });
+
+// Click an object to nudge it (same speed kick for every object).
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(live.items.map((i) => i.mesh))[0];
+  if (!hit) return;
+  const it = hit.object.userData.item;
+  const idx = live.items.indexOf(it);
+  const dir = ray.ray.direction.clone(); dir.y = Math.max(dir.y, 0); dir.normalize();
+  const J = dir.multiplyScalar(1.2 * it.mass);
+  it.body.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, hit.point, true);
+  if (results && idx >= 0) selectObject(idx, false);
+});
+
+// ---------- Live status (for shake / nudge / replay) ----------
+const RANK = { resting: 0, moving: 0, slid: 1, rolled: 1, toppled: 2, fell: 3 };
+function classify(it) {
+  const p = it.body.translation(), v = it.body.linvel();
+  const tilt = angleDeg(upOf(it.body, _v), new THREE.Vector3(0, 1, 0));
+  const drop = it.start.y - p.y, horiz = Math.hypot(p.x - it.start.x, p.z - it.start.z);
+  if (drop > 0.2 || p.y - it.start.y > 0.3) return 'fell';
+  if (it.shape !== 'sphere' && tilt > 40) return 'toppled';
+  if (horiz > 0.08) return it.shape === 'sphere' ? 'rolled' : 'slid';
+  if (Math.hypot(v.x, v.y, v.z) > 0.05) return 'moving';
+  return 'resting';
+}
+
+let acc = 0, last = performance.now(), statusTimer = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const elapsed = Math.min((now - last) / 1000, 0.1); last = now;
+  if (!state.paused) {
+    acc += elapsed * (state.slow ? 0.25 : 1);
+    let n = 0;
+    while (acc >= DT && n < 8) { stepSim(live, (state.quake || live.time < state.shakeUntil) ? state.shakeAmp : 0); acc -= DT; n++; }
+    if (n === 8) acc = 0;
+  }
+  for (const p of live.roomParts) { const tr = p.body.translation(); p.group.position.set(tr.x, tr.y, tr.z); }
+  for (const it of live.items) {
+    const tr = it.body.translation(), r = it.body.rotation();
+    it.mesh.position.set(tr.x, tr.y, tr.z); it.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  }
+  const pm = live.probe.mesh;
+  if (pm) {
+    if (live.push && !live.push.done) { const t = live.probe.body.translation(); pm.position.set(t.x, t.y, t.z); pm.rotation.y = THREE.MathUtils.degToRad(live.push.dir.angle); pm.visible = true; }
+    else pm.visible = false;
+  }
+  statusTimer += elapsed;
+  if (statusTimer > 0.1 && live.time > 0.3) {
+    statusTimer = 0;
+    for (const it of live.items) {
+      const s = classify(it);
+      if (RANK[s] > RANK[it.worst]) { it.worst = s; logLine(`${it.o.label} ${s}`); }
+      it.mesh.material.emissive.setHex(STATUS_TINT[s === 'resting' && RANK[it.worst] > 0 ? it.worst : s]);
+    }
+  }
+  $('hud').textContent = `t = ${live.time.toFixed(1)} s   ·   g = ${state.g.toFixed(2)} m/s²` +
+    (live.push && !live.push.done ? '   ·   ROBOT PUSHING' : '') +
+    (state.quake || live.time < state.shakeUntil ? '   ·   SHAKING' : '') + (state.slow ? '   ·   ¼ speed' : '');
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+sliderLabels(); shakeLabel();
+$('sceneSel').value = 'file:0';
+loadScene(BUILTIN[0].scene, BUILTIN[0].title);
+window.__lab = { cfg, state, TH, runAll, settleCheck, safetyMap, reportMd, loadScene, selectObject, replay,
+                 get results() { return results; }, set results(v) { results = v; applyColors(); renderTable(); },
+                 get live() { return live; }, get scene() { return currentScene; }, BUILTIN };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,833 @@
+{
+  "format": "safety_map/v1",
+  "scene": "Room twin (sample)",
+  "created": "2026-12-21T06:57:27.748Z",
+  "engine": "Rapier 0.21 (rapier3d-compat) in the browser, 120 Hz",
+  "gravity_mps2": 9.81,
+  "pusher": {
+    "tool": "kinematic ball fingertip (radius 6-20 mm, scaled to object height) on a horizontal arm that needs 35 cm of free space",
+    "speed_mps": 0.25,
+    "push_depth_m": 0.1,
+    "force_limit_N": 25,
+    "push_height_frac": 0.6,
+    "directions": 8,
+    "approach_gap_m": 0.05,
+    "hold_s": 0.25,
+    "observe_after_s": 2,
+    "direction_frame": "front = +z (camera side), right = +x, back = -z (back wall)"
+  },
+  "thresholds": {
+    "fall_if_drop_m": 0.2,
+    "tip_if_tilt_deg": 40,
+    "too_heavy_if_median_push_force_over_N": 25,
+    "jammed_if_force_over": "2.5 x friction x mass x g + 10 N"
+  },
+  "settle_check": {
+    "seconds": 3,
+    "objects": 6,
+    "at_rest": 6,
+    "moved": []
+  },
+  "summary": {
+    "safe": 2,
+    "tip": 3,
+    "fall": 0,
+    "heavy": 1,
+    "unreach": 0
+  },
+  "legend": {
+    "safe": {
+      "name": "Safe",
+      "color": "#3fb36b"
+    },
+    "tip": {
+      "name": "May tip",
+      "color": "#f0a530"
+    },
+    "fall": {
+      "name": "May fall",
+      "color": "#e5484d"
+    },
+    "heavy": {
+      "name": "Too heavy",
+      "color": "#5b8def"
+    },
+    "unreach": {
+      "name": "Blocked",
+      "color": "#7d838c"
+    }
+  },
+  "objects": [
+    {
+      "index": 0,
+      "label": "box 1",
+      "class": "box",
+      "shape": "box",
+      "mass_kg": 2.649,
+      "friction": 0.55,
+      "position": [
+        1.288,
+        0,
+        0.497
+      ],
+      "support": "floor",
+      "verdict": "safe",
+      "reasons": [
+        "slides up to 11 cm"
+      ],
+      "safest_direction": "front-right",
+      "worst_direction": "front",
+      "push_force_N_median": 16.5,
+      "max_slide_m": 0.105,
+      "max_tilt_deg": 0.1,
+      "max_impact_J": 0.09,
+      "directions": [
+        {
+          "from": "front",
+          "angle_deg": 0,
+          "outcome": "slid",
+          "push_force_N": 19.8,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.09,
+          "knocked": []
+        },
+        {
+          "from": "front-right",
+          "angle_deg": 45,
+          "outcome": "slid",
+          "push_force_N": 14,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.19,
+          "impact_J": 0.05,
+          "knocked": []
+        },
+        {
+          "from": "right",
+          "angle_deg": 90,
+          "outcome": "slid",
+          "push_force_N": 19.8,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.09,
+          "knocked": []
+        },
+        {
+          "from": "back-right",
+          "angle_deg": 135,
+          "outcome": "slid",
+          "push_force_N": 14,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.19,
+          "impact_J": 0.05,
+          "knocked": []
+        },
+        {
+          "from": "back",
+          "angle_deg": 180,
+          "outcome": "slid",
+          "push_force_N": 19.3,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.09,
+          "knocked": []
+        },
+        {
+          "from": "back-left",
+          "angle_deg": 225,
+          "outcome": "slid",
+          "push_force_N": 14,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.19,
+          "impact_J": 0.05,
+          "knocked": []
+        },
+        {
+          "from": "left",
+          "angle_deg": 270,
+          "outcome": "slid",
+          "push_force_N": 16.5,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.09,
+          "knocked": []
+        },
+        {
+          "from": "front-left",
+          "angle_deg": 315,
+          "outcome": "slid",
+          "push_force_N": 14,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.19,
+          "impact_J": 0.05,
+          "knocked": []
+        }
+      ],
+      "verdict_name": "Safe"
+    },
+    {
+      "index": 1,
+      "label": "box 2",
+      "class": "box",
+      "shape": "box",
+      "mass_kg": 2.396,
+      "friction": 0.55,
+      "position": [
+        -0.307,
+        0,
+        1.056
+      ],
+      "support": "floor",
+      "verdict": "safe",
+      "reasons": [
+        "slides up to 11 cm",
+        "2/8 sides blocked"
+      ],
+      "safest_direction": "front-right",
+      "worst_direction": "front",
+      "push_force_N_median": 16,
+      "max_slide_m": 0.105,
+      "max_tilt_deg": 0.1,
+      "max_impact_J": 0.08,
+      "directions": [
+        {
+          "from": "front",
+          "angle_deg": 0,
+          "outcome": "slid",
+          "push_force_N": 16,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.08,
+          "knocked": []
+        },
+        {
+          "from": "front-right",
+          "angle_deg": 45,
+          "outcome": "slid",
+          "push_force_N": 12.7,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.2,
+          "impact_J": 0.05,
+          "knocked": []
+        },
+        {
+          "from": "right",
+          "angle_deg": 90,
+          "outcome": "slid",
+          "push_force_N": 17.9,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.08,
+          "knocked": []
+        },
+        {
+          "from": "back-right",
+          "angle_deg": 135,
+          "outcome": "slid",
+          "push_force_N": 12.7,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.2,
+          "impact_J": 0.05,
+          "knocked": []
+        },
+        {
+          "from": "back",
+          "angle_deg": 180,
+          "outcome": "blocked",
+          "blocked_by": "no room for the arm",
+          "knocked": []
+        },
+        {
+          "from": "back-left",
+          "angle_deg": 225,
+          "outcome": "blocked",
+          "blocked_by": "no room for the arm",
+          "knocked": []
+        },
+        {
+          "from": "left",
+          "angle_deg": 270,
+          "outcome": "slid",
+          "push_force_N": 17.9,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.08,
+          "knocked": []
+        },
+        {
+          "from": "front-left",
+          "angle_deg": 315,
+          "outcome": "slid",
+          "push_force_N": 12.7,
+          "slide_m": 0.083,
+          "max_tilt_deg": 0.1,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.2,
+          "impact_J": 0.05,
+          "knocked": []
+        }
+      ],
+      "verdict_name": "Safe"
+    },
+    {
+      "index": 2,
+      "label": "bottle 1",
+      "class": "bottle",
+      "shape": "cylinder",
+      "mass_kg": 0.667,
+      "friction": 0.45,
+      "position": [
+        1.296,
+        0,
+        0.105
+      ],
+      "support": "floor",
+      "verdict": "tip",
+      "reasons": [
+        "tips over when pushed from front, right, back-right, back, back-left, left, front-left"
+      ],
+      "safest_direction": "front-right",
+      "worst_direction": "front",
+      "push_force_N_median": 4.2,
+      "max_slide_m": 0.79,
+      "max_tilt_deg": 90.1,
+      "max_impact_J": 0.26,
+      "directions": [
+        {
+          "from": "front",
+          "angle_deg": 0,
+          "outcome": "tipped",
+          "push_force_N": 4.2,
+          "slide_m": 0.158,
+          "max_tilt_deg": 90.1,
+          "final_tilt_deg": 90,
+          "drop_m": 0.037,
+          "peak_speed_mps": 0.64,
+          "impact_J": 0.14,
+          "knocked": []
+        },
+        {
+          "from": "front-right",
+          "angle_deg": 45,
+          "outcome": "slid",
+          "push_force_N": 4,
+          "slide_m": 0.102,
+          "max_tilt_deg": 2.4,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.02,
+          "knocked": []
+        },
+        {
+          "from": "right",
+          "angle_deg": 90,
+          "outcome": "tipped",
+          "push_force_N": 4.2,
+          "slide_m": 0.17,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 90,
+          "drop_m": 0.037,
+          "peak_speed_mps": 0.88,
+          "impact_J": 0.26,
+          "knocked": []
+        },
+        {
+          "from": "back-right",
+          "angle_deg": 135,
+          "outcome": "tipped",
+          "push_force_N": 4.3,
+          "slide_m": 0.618,
+          "max_tilt_deg": 90.1,
+          "final_tilt_deg": 90,
+          "drop_m": 0.037,
+          "peak_speed_mps": 0.89,
+          "impact_J": 0.26,
+          "knocked": []
+        },
+        {
+          "from": "back",
+          "angle_deg": 180,
+          "outcome": "tipped",
+          "push_force_N": 4.3,
+          "slide_m": 0.129,
+          "max_tilt_deg": 57.6,
+          "final_tilt_deg": 57.6,
+          "drop_m": 0,
+          "peak_speed_mps": 0.56,
+          "impact_J": 0.11,
+          "knocked": []
+        },
+        {
+          "from": "back-left",
+          "angle_deg": 225,
+          "outcome": "tipped",
+          "push_force_N": 4.3,
+          "slide_m": 0.79,
+          "max_tilt_deg": 90.1,
+          "final_tilt_deg": 90,
+          "drop_m": 0.037,
+          "peak_speed_mps": 0.7,
+          "impact_J": 0.16,
+          "knocked": []
+        },
+        {
+          "from": "left",
+          "angle_deg": 270,
+          "outcome": "tipped",
+          "push_force_N": 4.2,
+          "slide_m": 0.153,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 90,
+          "drop_m": 0.037,
+          "peak_speed_mps": 0.58,
+          "impact_J": 0.11,
+          "knocked": []
+        },
+        {
+          "from": "front-left",
+          "angle_deg": 315,
+          "outcome": "tipped",
+          "push_force_N": 4.2,
+          "slide_m": 0.164,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 90,
+          "drop_m": 0.037,
+          "peak_speed_mps": 0.6,
+          "impact_J": 0.12,
+          "knocked": []
+        }
+      ],
+      "verdict_name": "May tip"
+    },
+    {
+      "index": 3,
+      "label": "chair 2",
+      "class": "chair",
+      "shape": "box",
+      "mass_kg": 8.078,
+      "friction": 0.5,
+      "position": [
+        1.525,
+        0,
+        -2.608
+      ],
+      "support": "floor",
+      "verdict": "heavy",
+      "reasons": [
+        "needs 46 N or more, limit 25 N"
+      ],
+      "safest_direction": null,
+      "worst_direction": "front",
+      "push_force_N_median": 55.9,
+      "max_slide_m": 0,
+      "max_tilt_deg": 0,
+      "max_impact_J": 0,
+      "directions": [
+        {
+          "from": "front",
+          "angle_deg": 0,
+          "outcome": "stall",
+          "push_force_N": 55.9,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.25,
+          "knocked": []
+        },
+        {
+          "from": "front-right",
+          "angle_deg": 45,
+          "outcome": "stall",
+          "push_force_N": 46.5,
+          "slide_m": 0.115,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.27,
+          "impact_J": 0.29,
+          "knocked": []
+        },
+        {
+          "from": "right",
+          "angle_deg": 90,
+          "outcome": "stall",
+          "push_force_N": 55.9,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.26,
+          "knocked": []
+        },
+        {
+          "from": "back-right",
+          "angle_deg": 135,
+          "outcome": "stall",
+          "push_force_N": 46.5,
+          "slide_m": 0.115,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.27,
+          "impact_J": 0.29,
+          "knocked": []
+        },
+        {
+          "from": "back",
+          "angle_deg": 180,
+          "outcome": "stall",
+          "push_force_N": 55.9,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.25,
+          "knocked": []
+        },
+        {
+          "from": "back-left",
+          "angle_deg": 225,
+          "outcome": "stall",
+          "push_force_N": 46.4,
+          "slide_m": 0.115,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.27,
+          "impact_J": 0.28,
+          "knocked": []
+        },
+        {
+          "from": "left",
+          "angle_deg": 270,
+          "outcome": "stall",
+          "push_force_N": 55.9,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.26,
+          "knocked": []
+        },
+        {
+          "from": "front-left",
+          "angle_deg": 315,
+          "outcome": "stall",
+          "push_force_N": 46.4,
+          "slide_m": 0.115,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.27,
+          "impact_J": 0.29,
+          "knocked": []
+        }
+      ],
+      "verdict_name": "Too heavy"
+    },
+    {
+      "index": 4,
+      "label": "chair 1",
+      "class": "chair",
+      "shape": "box",
+      "mass_kg": 2,
+      "friction": 0.5,
+      "position": [
+        2.51,
+        0,
+        1.446
+      ],
+      "support": "floor",
+      "verdict": "tip",
+      "reasons": [
+        "tips over when pushed from front-right, right, back-right, back-left, left, front-left"
+      ],
+      "safest_direction": "front",
+      "worst_direction": "front-right",
+      "push_force_N_median": 4.8,
+      "max_slide_m": 0.173,
+      "max_tilt_deg": 90.2,
+      "max_impact_J": 1.25,
+      "directions": [
+        {
+          "from": "front",
+          "angle_deg": 0,
+          "outcome": "slid",
+          "push_force_N": 13.8,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.06,
+          "knocked": []
+        },
+        {
+          "from": "front-right",
+          "angle_deg": 45,
+          "outcome": "tipped",
+          "push_force_N": 4.8,
+          "slide_m": 0.168,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 89.9,
+          "drop_m": 0.081,
+          "peak_speed_mps": 1.11,
+          "impact_J": 1.24,
+          "knocked": []
+        },
+        {
+          "from": "right",
+          "angle_deg": 90,
+          "outcome": "tipped",
+          "push_force_N": 4.7,
+          "slide_m": 0.173,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 90,
+          "drop_m": 0.081,
+          "peak_speed_mps": 1.1,
+          "impact_J": 1.22,
+          "knocked": []
+        },
+        {
+          "from": "back-right",
+          "angle_deg": 135,
+          "outcome": "tipped",
+          "push_force_N": 4.8,
+          "slide_m": 0.168,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 90,
+          "drop_m": 0.081,
+          "peak_speed_mps": 1.11,
+          "impact_J": 1.24,
+          "knocked": []
+        },
+        {
+          "from": "back",
+          "angle_deg": 180,
+          "outcome": "slid",
+          "push_force_N": 13.6,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.06,
+          "knocked": []
+        },
+        {
+          "from": "back-left",
+          "angle_deg": 225,
+          "outcome": "tipped",
+          "push_force_N": 4.8,
+          "slide_m": 0.168,
+          "max_tilt_deg": 90.2,
+          "final_tilt_deg": 90,
+          "drop_m": 0.081,
+          "peak_speed_mps": 1.12,
+          "impact_J": 1.25,
+          "knocked": []
+        },
+        {
+          "from": "left",
+          "angle_deg": 270,
+          "outcome": "tipped",
+          "push_force_N": 4.7,
+          "slide_m": 0.169,
+          "max_tilt_deg": 90.1,
+          "final_tilt_deg": 90,
+          "drop_m": 0.081,
+          "peak_speed_mps": 1.11,
+          "impact_J": 1.22,
+          "knocked": []
+        },
+        {
+          "from": "front-left",
+          "angle_deg": 315,
+          "outcome": "tipped",
+          "push_force_N": 4.8,
+          "slide_m": 0.168,
+          "max_tilt_deg": 90.2,
+          "final_tilt_deg": 90,
+          "drop_m": 0.081,
+          "peak_speed_mps": 1.11,
+          "impact_J": 1.24,
+          "knocked": []
+        }
+      ],
+      "verdict_name": "May tip"
+    },
+    {
+      "index": 5,
+      "label": "box 3",
+      "class": "box",
+      "shape": "box",
+      "mass_kg": 0.728,
+      "friction": 0.55,
+      "position": [
+        -0.999,
+        0,
+        0.723
+      ],
+      "support": "floor",
+      "verdict": "tip",
+      "reasons": [
+        "tips over when pushed from front-right, right",
+        "1/8 sides blocked"
+      ],
+      "safest_direction": "front-left",
+      "worst_direction": "front-right",
+      "push_force_N_median": 3.2,
+      "max_slide_m": 0.207,
+      "max_tilt_deg": 90.2,
+      "max_impact_J": 0.46,
+      "directions": [
+        {
+          "from": "front",
+          "angle_deg": 0,
+          "outcome": "slid",
+          "push_force_N": 5.4,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.02,
+          "knocked": []
+        },
+        {
+          "from": "front-right",
+          "angle_deg": 45,
+          "outcome": "tipped",
+          "push_force_N": 3,
+          "slide_m": 0.207,
+          "max_tilt_deg": 90.2,
+          "final_tilt_deg": 90,
+          "drop_m": 0.071,
+          "peak_speed_mps": 1.13,
+          "impact_J": 0.46,
+          "knocked": []
+        },
+        {
+          "from": "right",
+          "angle_deg": 90,
+          "outcome": "tipped",
+          "push_force_N": 3.3,
+          "slide_m": 0.206,
+          "max_tilt_deg": 90,
+          "final_tilt_deg": 90,
+          "drop_m": 0.071,
+          "peak_speed_mps": 1.13,
+          "impact_J": 0.46,
+          "knocked": []
+        },
+        {
+          "from": "back-right",
+          "angle_deg": 135,
+          "outcome": "blocked",
+          "blocked_by": "no room for the arm",
+          "knocked": []
+        },
+        {
+          "from": "back",
+          "angle_deg": 180,
+          "outcome": "slid",
+          "push_force_N": 5.4,
+          "slide_m": 0.105,
+          "max_tilt_deg": 0,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.25,
+          "impact_J": 0.02,
+          "knocked": []
+        },
+        {
+          "from": "back-left",
+          "angle_deg": 225,
+          "outcome": "slid",
+          "push_force_N": 3,
+          "slide_m": 0.065,
+          "max_tilt_deg": 17.4,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.32,
+          "impact_J": 0.04,
+          "knocked": []
+        },
+        {
+          "from": "left",
+          "angle_deg": 270,
+          "outcome": "slid",
+          "push_force_N": 3.2,
+          "slide_m": 0.102,
+          "max_tilt_deg": 17.5,
+          "final_tilt_deg": 0.1,
+          "drop_m": 0,
+          "peak_speed_mps": 0.32,
+          "impact_J": 0.04,
+          "knocked": []
+        },
+        {
+          "from": "front-left",
+          "angle_deg": 315,
+          "outcome": "slid",
+          "push_force_N": 3,
+          "slide_m": 0.06,
+          "max_tilt_deg": 17.5,
+          "final_tilt_deg": 0,
+          "drop_m": 0,
+          "peak_speed_mps": 0.26,
+          "impact_J": 0.03,
+          "knocked": []
+        }
+      ],
+      "verdict_name": "May tip"
+    }
+  ],
+  "run_seconds": 1.38
+}
