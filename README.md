@@ -1,13 +1,132 @@
-# 3D-Simulator
+# Digital Twins Simulator
 
-Digital Twins Simulator: 3D reconstruction of dynamic urban scenes and simulation of actors.
-Early spikes for the photo → 3D → physics pipeline.
+**3D Reconstruction of Dynamic Urban Scenes and Simulation of Actors**
 
-## Contents
+Take one photo, turn it into a 3D digital twin, and run simulations on the twin instead of the real place.
 
-| Folder | What it is | How to run |
+> Status: research prototype. Phase 0 (photo to 3D) works on Kaggle's free GPU. The simulator parts are still being built. See [What works today](#what-works-today) and [Honest limits](#honest-limits).
+
+---
+
+## Abstract
+
+This project builds a pipeline that turns a single photograph into an interactive 3D digital twin. A metric depth model (Depth Anything 3) recovers real-world scale. Semantic and instance segmentation (SAM 3 or Mask2Former) separates the ground (road or floor) from movable actors such as vehicles, pedestrians and objects. Those actors are removed and the gaps inpainted (LaMa) to produce a clean background. Apple's SHARP then reconstructs the scene as a 3D Gaussian splat. A structured scene description (`scene.json`) records the ground plane, camera height and each actor's 3D position and size. The next stage is a browser-based simulator (three.js and the Rapier physics engine) in which the actors can be moved and simulated, with SAM 3D planned to generate full 3D meshes of them. The prototype runs end to end on free cloud GPUs (Kaggle) with open-source models.
+
+---
+
+## What we are building
+
+In one sentence: **upload a photo, get a 3D twin of the scene, then test "what if" on the twin.**
+
+1. **Photo in.** One ordinary photo of a street or a room.
+2. **3D twin out.** Depth in metres, the ground plane, every object or actor cut out with its 3D position and size, and a 3D Gaussian splat you can look around in.
+3. **Simulation on top.** The objects become physics bodies in a browser simulator, so you can push, tilt, shake or move them and see what happens.
+
+### Chosen direction: room twin + robot safety map
+
+The first application is a **room twin that tells a simulated robot what is safe to push or touch**.
+
+- Photo of a room → floor, walls and each object with size, plus a guessed mass and material per object type (a photo gives shape, not weight).
+- A virtual pusher probe (no real robot or hardware needed) nudges each object in the physics simulation.
+- Each object gets a colour: **safe**, **may tip over**, **may fall or break**, or **too heavy to move**.
+- Objects start as simple shapes (boxes, cylinders, spheres). Real meshes from **SAM 3D** come later.
+
+Why this is new: related work exists (IMPACT for contact-cost maps on real robots, SimuScene / REST3D for image-to-sim scenes, Digital Cousins / URDFormer for robot training on big GPUs), but none of them give a free, in-browser, per-object push/touch risk map from a single photo.
+
+### Possible extension: accident what-if replay
+
+The same twin can rebuild a road scene from one photo, then replay possible versions of what happened (different speeds, braking, angles) with physics, and compare which versions end in the state shown in the photo. This is a **visualisation and what-if tool, not forensic proof** (see limits).
+
+---
+
+## Pipeline
+
+| Stage | Model | Output |
 |---|---|---|
-| `phase0/` | `phase0_photo_to_3d_spike.ipynb`: one street photo → metric depth (Depth Anything 3), segmentation (SAM 3 / Mask2Former), actor removal (LaMa), 3D Gaussian splat (SHARP), and a `scene.json` scene graph | Open in Google Colab with a T4 GPU, then Runtime → Run all |
-| `room-gravity/` | Room Gravity Lab: a three.js + Rapier browser demo of a room where you change gravity, tilt or shake it and see which objects slide, topple or fall. Includes `room_to_scene.py` (depth + masks → physics scene JSON) | Open `room-gravity/index.html` in a browser (needs internet for the CDN libraries). See `room-gravity/README.md` |
+| 1. Metric depth | [Depth Anything 3](https://github.com/ByteDance-Seed/Depth-Anything-3) (`DA3METRIC-LARGE`) | depth in metres for every pixel, sky mask |
+| 2. Segmentation | [SAM 3](https://huggingface.co/facebook/sam3) via 🤗 Transformers (gated), fallback **Mask2Former** (Cityscapes) | ground masks and one mask per actor (car, bus, person, bike, object) |
+| 3. Actor removal | **LaMa** inpainting (fallback OpenCV) | clean background with the movable actors painted out |
+| 4. 3D reconstruction | Apple [SHARP](https://github.com/apple/ml-sharp) (single image → 3D Gaussian splat) | `.ply` splats of the full photo and the clean background |
+| 5. Scene graph | NumPy | `scene.json`: ground plane, camera height, each actor's 3D position and size (three.js frame: y up, camera looks −z) |
+| 6. Simulation (planned) | three.js + Rapier (browser) | pushes, topples, falls; safety map |
+| 7. Actor meshes (planned) | Meta **SAM 3D** (Objects / Body) | a full 3D mesh per object or person instead of a box |
 
-Budget: everything runs on free tiers (Colab GPU, browser).
+---
+
+## Phases
+
+| Phase | What | Status |
+|---|---|---|
+| **0. Photo to 3D** | Depth, masks, clean background, splat and `scene.json` from one photo | ✅ Ran end to end on Kaggle T4 (sample bus photo) |
+| **1. Room twin** | Indoor photos: floor, walls, each object with size, guessed mass and material | 🔨 In progress |
+| **2. Physics scene** | Load the twin into three.js + Rapier so objects can be pushed, topple and fall (builds on Room Gravity Lab) | Planned |
+| **3. Simulated robot** | A virtual pusher / arm that pokes, pushes or grabs objects in the twin | Planned |
+| **4. Safety map** | Many virtual pushes per object → colour each object by risk | Planned |
+| **5. Web app and write-up** | Upload a photo, see the twin and safety map, export a report; demo video and results | Planned |
+
+---
+
+## What works today
+
+- **Phase 0 on Kaggle.** `phase0/phase0_kaggle.ipynb` ran end to end on a Kaggle T4 with the sample bus photo (Mask2Former segmentation, since SAM 3 was not enabled). It found the road, 1 bus and 5 people, estimated a camera height of 1.81 m, and wrote the splats, `scene.json` and a summary sheet. Weak spot: the bus is a large region to paint out, so the background behind it is smeared.
+- **Room Gravity Lab.** `room-gravity/index.html` is a browser demo of a room with 26 objects where you change gravity, tilt, shake or push and it lists what slid, toppled or fell. `room_to_scene.py` converts depth + masks into the physics scene JSON (tested only on synthetic data so far).
+
+Not tested yet: your own photo through Phase 0, the simple photo-to-3D notebook on a real GPU, SAM 3 (needs approved Hugging Face access), the Colab notebook on a real GPU, and `room_to_scene.py` on a real room photo.
+
+---
+
+## Repository contents
+
+| Path | What it is |
+|---|---|
+| `phase0/phase0_kaggle.ipynb` | **Main notebook.** Full Phase 0 pipeline for Kaggle |
+| `phase0/photo_to_3d_simple_kaggle.ipynb` | Simple version: photo → SHARP splat (`photo.ply`) + drag-and-drop `viewer.html`. Also prints GPU memory used |
+| `phase0/phase0_photo_to_3d_spike.ipynb` | Original Colab version of Phase 0 |
+| `room-gravity/` | Room Gravity Lab (three.js + Rapier, single HTML file) and `room_to_scene.py`. See [`room-gravity/README.md`](room-gravity/README.md) |
+
+---
+
+## How to run on Kaggle
+
+One-time setup: sign up at [kaggle.com](https://www.kaggle.com) and verify your phone number (Settings → Phone verification). Without it, GPU and internet stay locked.
+
+1. **Import the notebook.** [kaggle.com/code](https://www.kaggle.com/code) → New Notebook → **File → Import Notebook** → upload `phase0/phase0_kaggle.ipynb` (or the simple notebook).
+2. **GPU.** Right panel → Session options → **Accelerator → GPU T4 x2** (the notebook uses one T4).
+3. **Internet.** Same panel → **Internet → On** (needed to download models).
+4. **HF_TOKEN (optional, for SAM 3).** Request access at [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3), create a read token, then **Add-ons → Secrets → Add** a secret named `HF_TOKEN` and tick it for this notebook. Without it the notebook uses Mask2Former automatically. Never paste the token into a cell.
+5. **Your photo (optional).** Right panel → **Input → Upload → New Dataset**, drop in your photo, Create. Then in the `# ⚙️ Settings` cell set `SOURCE = "kaggle_input"` (default `"sample"` uses a public street photo). Use the original phone photo if you can: WhatsApp strips the focal length.
+6. **Run All.** The first run spends about 10–15 minutes building the model environments; each model stage after that takes about a minute.
+7. **Results** are in `/kaggle/working/outputs` plus a zip. Download them from the Output panel before the session ends. Open the `.ply` splat in [superspl.at/editor](https://superspl.at/editor) or with the simple notebook's `viewer.html`.
+
+Room Gravity Lab needs no GPU: open `room-gravity/index.html` in Chrome or Edge (needs internet for the CDN libraries), or run `python -m http.server` in that folder.
+
+---
+
+## Hardware notes
+
+- **Kaggle (free T4, 16 GB) is the main target.** About 30 free GPU hours a week.
+- **Local PC (RTX 3050, 6 GB) is not targeted** for the full pipeline: SHARP, DA3 and SAM 3 together are too heavy. A light version (Depth Anything V2 Small, a small segmentation model, fp16, one model at a time) is possible later.
+- The browser simulator runs on any normal laptop.
+
+---
+
+## Licences
+
+The code in this repository is MIT (see [LICENSE](LICENSE)). The models have their own licences:
+
+- **Apple SHARP** weights: research / non-commercial.
+- **Depth Anything 3 Giant**: non-commercial. `DA3METRIC-LARGE` (the default here) is Apache 2.0.
+- **SAM 3** and **SAM 3D**: gated on Hugging Face under Meta's own licence; request access first.
+- Mask2Former, LaMa, three.js, Rapier: open source.
+
+Fine for research and a portfolio, not for a commercial product without checking each licence.
+
+---
+
+## Honest limits
+
+- **Scale is approximate.** A single photo gives metric depth from a model's estimate, not a measurement. Without EXIF focal length the notebook assumes 30 mm.
+- **Hidden sides are invented.** The back of every object and anything behind it is guessed by the models.
+- **Mass and friction are guessed** from the object type; a photo carries no weight.
+- **Not forensic proof.** For accident replay, many different stories can end in the same photo. The tool shows plausible versions, not what actually happened.
+- **Not everything is tested.** See [What works today](#what-works-today) for what has and has not run on a real GPU.
