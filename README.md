@@ -73,6 +73,33 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 - **SAM 3D meshes notebook (not run yet).** `phase0/sam3d_meshes_kaggle.ipynb` is written to turn each detected object or person into a full 3D mesh with Meta SAM 3D, but it has not been run on a GPU yet.
 - **Room Gravity Lab.** `room-gravity/index.html` is a browser demo of a room with 26 objects where you change gravity, tilt, shake or push and it lists what slid, toppled or fell. `room_to_scene.py` converts depth + masks into the physics scene JSON (tested only on synthetic data so far).
 
+### Test on a second photo: 13 objects found by Mask2Former
+
+To check the Phase 1 segmentation on a different kind of room, the pipeline was run on a user-supplied interior photo (used only to test the pipeline; the original photo is not stored in this repo). Mask2Former coloured the floor green, the walls blue and the ceiling yellow, and boxed each object.
+
+![Phase 1 segmentation on a second room photo](phase1/results/own_room_segmentation.png)
+
+| # | Object | Model label | Score |
+|---|---|---|---|
+| 1 | lamp | lamp | 0.99 |
+| 2 | sofa | sofa | 0.99 |
+| 3 | cabinet | cabinet | 0.99 |
+| 4 | soft | cushion | 0.99 |
+| 5 | chair | chair | 0.99 |
+| 6 | cabinet | cabinet | 0.98 |
+| 7 | soft | cushion | 0.96 |
+| 8 | bottle | bottle | 0.93 |
+| 9 | cabinet | cabinet | 0.93 |
+| 10 | bottle | bottle | 0.93 |
+| 11 | bottle | bottle | 0.76 |
+| 12 | bottle | bottle | 0.70 |
+| 13 | plate | plate | 0.57 |
+
+Honest notes:
+- **Room size is unreliable for cropped photos.** When the photo shows only part of the room, the floor and walls are cut off, so the estimated room size should not be trusted.
+- **Some boxes are oversized.** A few object boxes cover more than the object itself (for example where an object overlaps the floor or a neighbouring object).
+- Low scores (the last bottles and the plate) may be wrong or duplicate detections.
+
 Not tested yet: an own photo through Phase 0, the SAM 3D notebook, the simple photo-to-3D notebook on a real GPU, SAM 3 (needs approved Hugging Face access), the Colab notebook on a real GPU, and `room_to_scene.py` on a real room photo.
 
 ---
@@ -90,6 +117,7 @@ Not tested yet: an own photo through Phase 0, the SAM 3D notebook, the simple ph
 | `phase1/room_twin.py`, `phase1/seg_indoor_stage.py` | The room twin and indoor segmentation code used by the notebook |
 | `phase1/synthetic_test_room_scene.json` | Output from a synthetic test room, used to check the code without a GPU |
 | `phase1/results/sample_basement/` | Phase 1 evidence from the sample basement photo: `room_scene.json`, `summary.png`, depth and segmentation previews, `room_twin_viewer.html` |
+| `phase1/results/own_room_segmentation.png` | Phase 1 segmentation result on a second room photo (13 objects, screenshot only) |
 | `phase1/results/own_photo_room/` | Phase 1 `room_scene.json` and viewer from one own room photo (photo not included) |
 | `room-gravity/` | Room Gravity Lab (three.js + Rapier, single HTML file) and `room_to_scene.py`. See [`room-gravity/README.md`](room-gravity/README.md) |
 
