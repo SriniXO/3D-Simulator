@@ -7,7 +7,7 @@
 <meta name="claude:search" content="Browser physics lab where a virtual robot fingertip pushes every object in a reconstructed room from several sides, records sliding, tipping, falling and push force, and colours each object safe, may tip, may fall or too heavy, with a results table and JSON / markdown export." />
 <style>
   :root { --bg:#14161a; --panel:#1c1f25ee; --line:#2c3038; --text:#e6e8eb; --dim:#9aa1ab; --accent:#5aa9ff;
-          --safe:#3fb36b; --tip:#f0a530; --fall:#e5484d; --heavy:#5b8def; --unreach:#7d838c; }
+          --safe:#3fb36b; --tip:#f0a530; --fall:#e5484d; --heavy:#5b8def; --unreach:#7d838c; --roll:#a66cff; }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow:hidden; }
   #view { position:fixed; inset:0; }
@@ -27,7 +27,7 @@
   button:disabled { opacity:.5; cursor:default; }
   button.primary { background:#245a96; border-color:#2f6fb5; }
   button.on { background:#7a3b1d; border-color:#a5512a; }
-  .summary { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:4px 0 8px; text-align:center; }
+  .summary { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; margin:4px 0 8px; text-align:center; }
   .summary div { background:#23272e; border-radius:6px; padding:6px 2px; border-top:3px solid transparent; }
   .summary b { display:block; font-size:17px; }
   .summary span { font-size:10px; color:var(--dim); text-transform:uppercase; }
@@ -40,7 +40,7 @@
   #objTable tr.sel td { background:#2b3340; }
   .tag { display:inline-block; padding:0 6px; border-radius:9px; font-size:11px; white-space:nowrap; color:#101214; font-weight:600; }
   .v-safe { background:var(--safe); } .v-tip { background:var(--tip); } .v-fall { background:var(--fall); }
-  .v-heavy { background:var(--heavy); } .v-unreach { background:var(--unreach); } .v-none { background:#3a3f48; color:var(--dim); font-weight:400; }
+  .v-heavy { background:var(--heavy); } .v-unreach { background:var(--unreach); } .v-roll { background:var(--roll); } .v-none { background:#3a3f48; color:var(--dim); font-weight:400; }
   .legend div { display:flex; gap:8px; align-items:baseline; margin:3px 0; }
   .legend i { width:12px; height:12px; border-radius:3px; flex:none; transform:translateY(2px); }
   #log { font-size:11.5px; color:var(--dim); max-height:130px; overflow:auto; }
@@ -96,6 +96,7 @@
     <div><i style="background:var(--safe)"></i><span><b>Safe</b>: slides or stays put from every side</span></div>
     <div><i style="background:var(--tip)"></i><span><b>May tip</b>: ends up knocked over from some side</span></div>
     <div><i style="background:var(--fall)"></i><span><b>May fall</b>: drops off its support, or knocks something else off</span></div>
+    <div><i style="background:var(--roll)"></i><span><b>Rolls away</b>: ends up more than 30 cm away (or a ball still rolling 6 s later)</span></div>
     <div><i style="background:var(--heavy)"></i><span><b>Too heavy</b>: needs more than the force limit to move</span></div>
     <div><i style="background:var(--unreach)"></i><span><b>Blocked</b>: no free side to push from, or every push jams it against something</span></div>
   </div>
@@ -139,6 +140,7 @@
     <div style="border-top-color:var(--safe)"><b id="nSafe">–</b><span>Safe</span></div>
     <div style="border-top-color:var(--tip)"><b id="nTip">–</b><span>May tip</span></div>
     <div style="border-top-color:var(--fall)"><b id="nFall">–</b><span>May fall</span></div>
+    <div style="border-top-color:var(--roll)"><b id="nRoll">–</b><span>Rolls away</span></div>
     <div style="border-top-color:var(--heavy)"><b id="nHeavy">–</b><span>Too heavy</span></div>
   </div>
   <table id="objTable"></table>
@@ -187,12 +189,13 @@ const VERDICT = {
   tip:     { name: 'May tip',     color: 0xf0a530, css: 'v-tip' },
   fall:    { name: 'May fall',    color: 0xe5484d, css: 'v-fall' },
   heavy:   { name: 'Too heavy',   color: 0x5b8def, css: 'v-heavy' },
+  roll:    { name: 'Rolls away',  color: 0xa66cff, css: 'v-roll' },
   unreach: { name: 'Blocked',     color: 0x7d838c, css: 'v-unreach' },
 };
 const STATUS_TINT = { resting: 0x000000, moving: 0x2a2200, slid: 0x2a1500, rolled: 0x2a1500, toppled: 0x33000a, fell: 0x200835 };
 
 // Test thresholds (also written into safety_map.json)
-const TH = { fallDrop: 0.2, tipDeg: 40, approachGap: 0.05, settleSec: 1.0, holdSec: 0.25, retract: 0.06, afterSec: 2.0,
+const TH = { rollAway: 0.3, fallDrop: 0.2, tipDeg: 40, approachGap: 0.05, settleSec: 1.0, holdSec: 0.25, retract: 0.06, afterSec: 2.0,
              settleMoveH: 0.03, settleMoveV: 0.05, settleTilt: 15 };
 const PARK = { x: 0, y: -20, z: 0 };
 
@@ -356,7 +359,9 @@ function addObject(S, o) {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(o.yaw || 0), 0));
   const body = S.world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(px, py + halfH + 0.001, pz)
-      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCcdEnabled(true));
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCcdEnabled(true)
+      // Rapier has no rolling resistance, so a ball would roll forever; a little angular damping stands in for it.
+      .setAngularDamping(o.shape === 'sphere' ? 0.6 : 0));
   const collider = S.world.createCollider(colDesc, body);
   const it = { o, body, handle: body.handle, colHandle: collider.handle, mass, friction, halfH, h, shape: o.shape,
                start: new THREE.Vector3(px, py + halfH + 0.001, pz), status: 'resting', worst: 'resting' };
@@ -467,19 +472,16 @@ function planPush(S, idx, k, n, c = cfg) {
     }
     if (fixedHit) { if (why !== 'no room for the arm') why = 'wall or furniture'; break; }
     if (overlaps(start, RAPIER.QueryFilterFlags.EXCLUDE_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, it.body)) { why = 'neighbouring object'; continue; }
-    return { blocked: false, dir, idx, r, start, travel: gap + c.depth, speed: c.speed, t: 0, done: false };
+    return { blocked: false, dir, idx, r, start, travel: gap + c.depth, speed: c.speed, limit: c.forceLimit, done: false };
   }
   return { blocked: true, why, dir, idx };
 }
 
-function probeTarget(P) {
-  const t1 = P.travel / P.speed, t2 = t1 + TH.holdSec, t3 = t2 + TH.retract / P.speed;
-  if (P.t <= t1) return P.start.clone().addScaledVector(P.dir.push, P.speed * P.t);
-  if (P.t <= t2) return P.start.clone().addScaledVector(P.dir.push, P.travel);
-  if (P.t <= t3) return P.start.clone().addScaledVector(P.dir.push, P.travel - P.speed * (P.t - t2));
-  return null;
-}
+// The fingertip advances at a fixed speed until it is `travel` past its start, or until the push force
+// stays above the robot's force limit (then it stops where it is, like a force-limited robot would),
+// holds, backs off, and parks.
 function startPush(S, P) {
+  Object.assign(P, { adv: 0, phase: 'advance', phaseT: 0, forces: [], touchedOther: false, contactSteps: 0, over: 0, stalled: false, stallForce: 0, limit: P.limit ?? cfg.forceLimit });
   S.push = P;
   S.probe.body.setTranslation({ x: P.start.x, y: P.start.y, z: P.start.z }, true);
   S.probe.body.setNextKinematicTranslation({ x: P.start.x, y: P.start.y, z: P.start.z });
@@ -487,15 +489,38 @@ function startPush(S, P) {
 }
 function stepProbe(S) {
   const P = S.push; if (!P || P.done) return;
-  P.t += DT;
-  const q = probeTarget(P);
-  if (q) S.probe.body.setNextKinematicTranslation({ x: q.x, y: q.y, z: q.z });
-  else { P.done = true; S.probe.body.setTranslation(PARK, false); S.probe.body.setNextKinematicTranslation(PARK); }
+  if (P.phase === 'advance') {
+    if (P.stalled || P.adv >= P.travel) { P.phase = 'hold'; P.phaseT = 0; }
+    else P.adv = Math.min(P.travel, P.adv + P.speed * DT);
+  }
+  if (P.phase === 'hold' && (P.phaseT += DT) > TH.holdSec) { P.phase = 'retract'; P.phaseT = 0; P.retractFrom = P.adv; }
+  if (P.phase === 'retract') {
+    P.adv -= P.speed * DT;
+    if (P.retractFrom - P.adv >= TH.retract) { P.done = true; S.probe.body.setTranslation(PARK, false); S.probe.body.setNextKinematicTranslation(PARK); return; }
+  }
+  const q = P.start.clone().addScaledVector(P.dir.push, P.adv);
+  S.probe.body.setNextKinematicTranslation({ x: q.x, y: q.y, z: q.z });
+}
+// Read the contact forces on the fingertip after a step; decide whether the robot stalls.
+function readProbeForces(S) {
+  const P = S.push, probeCol = S.probe.collider.handle, target = S.items[P.idx].colHandle;
+  let total = 0;
+  S.queue.drainContactForceEvents((e) => {
+    const a = e.collider1(), b = e.collider2();
+    if (a !== probeCol && b !== probeCol) return;
+    const f = e.totalForceMagnitude(), other = a === probeCol ? b : a;
+    total += f;
+    if (other === target) P.forces.push(f); else P.touchedOther = true;
+  });
+  if (P.phase !== 'advance' || total <= 0) { P.over = 0; return; }
+  // Skip the first touch (a one-step impulse spike), then stop after 3 steps in a row above the limit.
+  if (++P.contactSteps >= 2 && total > P.limit) { if (++P.over >= 3) { P.stalled = true; P.stallForce = total; } }
+  else P.over = 0;
 }
 
 // ---------- Stepping ----------
 const SHAKE_HZ = 2.5;
-function stepSim(S, A, queue) {
+function stepSim(S, A) {
   const t = S.time, w = 2 * Math.PI * SHAKE_HZ;
   if (A > 0 || S.wasShaking) {
     const off = A > 0 ? new THREE.Vector3(A * Math.sin(w * t), A * 0.25 * Math.sin(2.1 * w * t), A * Math.sin(0.8 * w * t + 1.3)) : new THREE.Vector3();
@@ -504,7 +529,11 @@ function stepSim(S, A, queue) {
     S.wasShaking = A > 0;
   }
   stepProbe(S);
-  if (queue) S.world.step(queue); else S.world.step();
+  if (S.push && !S.push.done) {
+    S.queue ??= new RAPIER.EventQueue(true);
+    S.world.step(S.queue);
+    readProbeForces(S);
+  } else S.world.step();
   S.time += DT;
 }
 
@@ -542,26 +571,20 @@ function runPush(base, idx, k, n, c = cfg) {
   const dir = P.dir;
   if (P.blocked) { world.free(); return { from: dir.name, angle_deg: dir.angle, outcome: 'blocked', blocked_by: P.why, knocked: [] }; }
   const it = S.items[idx], b0 = base.baseline[idx];
-  const queue = new RAPIER.EventQueue(true);
   startPush(S, P);
-  const forces = [];
-  let maxTilt = 0, peakSpeed = 0, touchedOther = false;
-  const probeCol = S.probe.collider.handle;
+  let maxTilt = 0, peakSpeed = 0;
   const maxSteps = Math.round((P.travel / P.speed + TH.holdSec + TH.retract / P.speed + TH.afterSec) / DT);
-  for (let i = 0; i < maxSteps; i++) {
-    stepSim(S, 0, queue);
-    queue.drainContactForceEvents((e) => {
-      const a = e.collider1(), b = e.collider2();
-      if (a !== probeCol && b !== probeCol) return;
-      const other = a === probeCol ? b : a;
-      if (other === it.colHandle) forces.push(e.totalForceMagnitude());
-      else touchedOther = true;
-    });
+  // Watch for TH.afterSec after the push; if the object is still rolling or sliding, keep watching (up to 4 s more).
+  for (let i = 0; i < maxSteps + Math.round(4 / DT); i++) {
+    stepSim(S, 0);
     const v = it.body.linvel();
+    if (i >= maxSteps && Math.hypot(v.x, v.z) < 0.02) break;
     peakSpeed = Math.max(peakSpeed, Math.hypot(v.x, v.y, v.z));
     maxTilt = Math.max(maxTilt, angleDeg(upOf(it.body, _v), b0.up));
     if (P.done && i % 12 === 0 && S.items.every((x) => x.body.isSleeping() || Math.hypot(...Object.values(x.body.linvel())) < 0.005)) break;
   }
+  const forces = P.forces, touchedOther = P.touchedOther;
+  const vEnd = it.body.linvel(), endSpeed = Math.hypot(vEnd.x, vEnd.y, vEnd.z);
   const { p, up } = poseOf(it);
   const slide = Math.hypot(p.x - b0.p.x, p.z - b0.p.z), drop = b0.p.y - p.y, finalTilt = angleDeg(up, b0.up);
   const fell = drop > TH.fallDrop;
@@ -575,26 +598,26 @@ function runPush(base, idx, k, n, c = cfg) {
     else if (x.shape !== 'sphere' && tj > TH.tipDeg) knocked.push({ label: x.o.label, what: 'tipped' });
   });
   const touched = forces.length > 0;
-  // Judge "too heavy" from the first ~0.12 s of contact (skipping the first-touch spike): later forces can
-  // include pinning an object that has already tipped over, which is not about its weight.
   const force = median(forces.slice(1, 16));
+  // A stalled robot is "too heavy" when sliding this object alone would take a good share of the force limit;
+  // otherwise the object was pushed into a wall, furniture or a row of other objects ("jammed").
+  const slideForce = it.friction * it.mass * Math.abs(S.world.gravity.y);
+  const rolledAway = slide > TH.rollAway || (it.shape === 'sphere' && endSpeed > 0.05);
   let outcome;
   if (!touched && !knocked.length && slide < 0.005) outcome = touchedOther ? 'hit other first' : 'missed';
-  else if (touched && force > c.forceLimit)
-    // Robot stalls. If the force is far above what sliding this object (plus anything on it) should take,
-    // it is being pushed into a wall, furniture or a row of other objects.
-    outcome = force > 2.5 * it.friction * it.mass * Math.abs(S.world.gravity.y) + 10 ? 'jammed' : 'stall';
   else if (fell) outcome = 'fell';
   else if (knocked.some((x) => x.what === 'fell')) outcome = 'knocked other off';
   else if (tipped) outcome = 'tipped';
   else if (knocked.length) outcome = 'tipped other';
+  else if (rolledAway) outcome = it.shape === 'sphere' ? 'rolled away' : 'slid away';
+  else if (P.stalled) outcome = slideForce >= 0.5 * c.forceLimit ? 'stall' : 'jammed';
   else if (slide > 0.01 || (it.shape === 'sphere' && slide > 0.005)) outcome = it.shape === 'sphere' ? 'rolled' : 'slid';
   else outcome = 'held';
-  world.free(); queue.free();
+  S.queue?.free(); world.free();
   return {
     from: dir.name, angle_deg: dir.angle, outcome,
     push_force_N: +force.toFixed(1), slide_m: +slide.toFixed(3), max_tilt_deg: +maxTilt.toFixed(1), final_tilt_deg: +finalTilt.toFixed(1),
-    drop_m: +Math.max(0, drop).toFixed(3), peak_speed_mps: +peakSpeed.toFixed(2), impact_J: +(0.5 * it.mass * peakSpeed ** 2).toFixed(2),
+    drop_m: +Math.max(0, drop).toFixed(3), end_speed_mps: +endSpeed.toFixed(2), robot_stopped: P.stalled, peak_speed_mps: +peakSpeed.toFixed(2), impact_J: +(0.5 * it.mass * peakSpeed ** 2).toFixed(2),
     knocked,
   };
 }
@@ -619,10 +642,14 @@ function scoreObject(it, dirs, unstable, c = cfg) {
       verdict = 'tip';
       if (nt) reasons.push(`tips over when pushed from ${dirs.filter((d) => d.outcome === 'tipped').map((d) => d.from).join(', ')}`);
       if (nto) reasons.push(`tips ${[...new Set(dirs.flatMap((d) => d.knocked.map((x) => x.label)))].join(', ')}`);
+    } else if (cnt((d) => d.outcome === 'rolled away' || d.outcome === 'slid away')) {
+      verdict = 'roll';
+      const ds = dirs.filter((d) => d.outcome === 'rolled away' || d.outcome === 'slid away');
+      reasons.push(`${it.shape === 'sphere' ? 'rolls' : 'slides'} away (up to ${Math.max(...ds.map((d) => d.slide_m)).toFixed(1)} m${ds.some((d) => d.end_speed_mps > 0.05) ? ', still rolling after 6 s' : ''}) when pushed from ${ds.map((d) => d.from).join(', ')}`);
     } else {
       verdict = 'safe';
       const ms = Math.max(...moving.map((d) => d.slide_m));
-      reasons.push(ms > 0.01 ? `slides up to ${(ms * 100).toFixed(0)} cm` : 'barely moves');
+      reasons.push(ms > 0.01 ? `${it.shape === 'sphere' ? 'rolls' : 'slides'} up to ${(ms * 100).toFixed(0)} cm` : 'barely moves');
     }
     const stalls = cnt((d) => d.outcome === 'stall'), jams = cnt((d) => d.outcome === 'jammed');
     if (stalls) reasons.push(`too heavy from ${stalls}/${n} sides`);
@@ -644,7 +671,7 @@ function scoreObject(it, dirs, unstable, c = cfg) {
   };
 }
 function severity(d) {
-  return { 'fell': 6, 'knocked other off': 5, 'tipped': 4, 'tipped other': 3, 'stall': 2, 'jammed': 2, 'slid': 1 + d.slide_m, 'rolled': 1 + d.slide_m, 'held': 1 }[d.outcome] ?? 0;
+  return { 'fell': 6, 'knocked other off': 5, 'tipped': 4, 'tipped other': 3, 'rolled away': 2.5, 'slid away': 2.5, 'stall': 2, 'jammed': 2, 'slid': 1 + d.slide_m, 'rolled': 1 + d.slide_m, 'held': 1 }[d.outcome] ?? 0;
 }
 
 async function runAll(sceneData = currentScene, c = cfg, onProgress = () => {}) {
@@ -712,6 +739,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 function keyNumber(r) {
   const n = r.directions.length, c = (o) => r.directions.filter((d) => o.includes(d.outcome)).length;
   if (r.verdict === 'fall') return `${c(['fell', 'knocked other off'])}/${n} sides`;
+  if (r.verdict === 'roll') return `${Math.max(...r.directions.filter((d) => d.outcome.endsWith('away')).map((d) => d.slide_m)).toFixed(1)} m`;
   if (r.verdict === 'tip') return `${c(['tipped', 'tipped other'])}/${n} sides`;
   if (r.verdict === 'heavy') return `≥ ${Math.min(...r.directions.filter((d) => d.outcome === 'stall').map((d) => d.push_force_N)).toFixed(0)} N`;
   if (r.verdict === 'unreach') return `${c(['blocked', 'jammed'])}/${n} blocked`;
@@ -723,7 +751,7 @@ function renderTable() {
   const tbl = $('objTable');
   tbl.innerHTML = '<tr><th>Object</th><th style="text-align:right">Mass</th><th>Verdict</th><th style="text-align:right">Key</th></tr>';
   const order = live.items.map((_, i) => i);
-  if (results) order.sort((a, b) => ['fall', 'tip', 'heavy', 'unreach', 'safe'].indexOf(results[a].verdict) - ['fall', 'tip', 'heavy', 'unreach', 'safe'].indexOf(results[b].verdict));
+  if (results) order.sort((a, b) => ['fall', 'tip', 'roll', 'heavy', 'unreach', 'safe'].indexOf(results[a].verdict) - ['fall', 'tip', 'roll', 'heavy', 'unreach', 'safe'].indexOf(results[b].verdict));
   for (const i of order) {
     const it = live.items[i], r = results?.[i];
     const tr = document.createElement('tr');
@@ -735,10 +763,10 @@ function renderTable() {
     tr.addEventListener('click', () => selectObject(i, true));
     tbl.appendChild(tr);
   }
-  const n = { safe: 0, tip: 0, fall: 0, heavy: 0 };
+  const n = { safe: 0, tip: 0, fall: 0, heavy: 0, roll: 0 };
   if (results) for (const r of results) if (r.verdict in n) n[r.verdict]++;
   $('nSafe').textContent = results ? n.safe : '–'; $('nTip').textContent = results ? n.tip : '–';
-  $('nFall').textContent = results ? n.fall : '–'; $('nHeavy').textContent = results ? n.heavy : '–';
+  $('nFall').textContent = results ? n.fall : '–'; $('nHeavy').textContent = results ? n.heavy : '–'; $('nRoll').textContent = results ? n.roll : '–';
 }
 
 function selectObject(i, doReplay) {
@@ -836,7 +864,7 @@ function download(name, text, type) {
 }
 function safetyMap() {
   if (!results) return null;
-  const sum = { safe: 0, tip: 0, fall: 0, heavy: 0, unreach: 0 };
+  const sum = { safe: 0, tip: 0, fall: 0, roll: 0, heavy: 0, unreach: 0 };
   for (const r of results) sum[r.verdict]++;
   return {
     format: 'safety_map/v1',
@@ -849,7 +877,8 @@ function safetyMap() {
               approach_gap_m: TH.approachGap, hold_s: TH.holdSec, observe_after_s: TH.afterSec,
               direction_frame: 'front = +z (camera side), right = +x, back = -z (back wall)' },
     thresholds: { fall_if_drop_m: TH.fallDrop, tip_if_tilt_deg: TH.tipDeg, too_heavy_if_median_push_force_over_N: lastRun.cfg.forceLimit,
-                  jammed_if_force_over: '2.5 x friction x mass x g + 10 N' },
+                  robot_stops_if_force_over_N_for_3_steps: lastRun.cfg.forceLimit, too_heavy_vs_jammed: 'too heavy if friction x mass x g >= 0.5 x force limit',
+                  rolls_away_if_moved_m: TH.rollAway, or_ball_still_rolling_after_s: TH.afterSec + 4 },
     settle_check: settleInfo,
     summary: sum,
     legend: Object.fromEntries(Object.entries(VERDICT).map(([k, v]) => [k, { name: v.name, color: '#' + v.color.toString(16).padStart(6, '0') }])),
@@ -861,24 +890,24 @@ function reportMd() {
   const m = safetyMap(); if (!m) return null;
   const L = [];
   L.push(`# Robot push safety report`, '', `Scene: **${m.scene ?? 'unnamed'}**  `, `Created: ${m.created} with ${m.engine}`, '');
-  L.push(`## Summary`, '', `| Safe | May tip | May fall | Too heavy | Blocked |`, `|---|---|---|---|---|`,
-         `| ${m.summary.safe} | ${m.summary.tip} | ${m.summary.fall} | ${m.summary.heavy} | ${m.summary.unreach} |`, '');
+  L.push(`## Summary`, '', `| Safe | May tip | May fall | Rolls away | Too heavy | Blocked |`, `|---|---|---|---|---|---|`,
+         `| ${m.summary.safe} | ${m.summary.tip} | ${m.summary.fall} | ${m.summary.roll} | ${m.summary.heavy} | ${m.summary.unreach} |`, '');
   const s = m.settle_check;
   L.push(`**Phase 2 check:** ${s.at_rest}/${s.objects} objects stay at rest for ${s.seconds} s with no push` + (s.moved.length ? ` (moved on their own: ${s.moved.map((x) => x.label).join(', ')}).` : '.'), '');
   L.push(`## Virtual pusher`, '',
     `- Tool: ${m.pusher.tool}`,
     `- ${m.pusher.directions} directions per object, ${m.pusher.speed_mps} m/s, ${m.pusher.push_depth_m * 100} cm past first touch, at ${Math.round(m.pusher.push_height_frac * 100)}% of object height`,
-    `- Force limit ${m.pusher.force_limit_N} N (above this the robot is assumed to stop: "too heavy", or "jammed" when the force is far more than sliding the object should need)`,
+    `- Force limit ${m.pusher.force_limit_N} N: the fingertip stops when the push force stays above it ("too heavy" if sliding the object alone needs at least half the limit, otherwise "jammed" against something)`,
     `- Gravity ${m.gravity_mps2} m/s². Fell = dropped more than ${m.thresholds.fall_if_drop_m} m; tipped = ends tilted more than ${m.thresholds.tip_if_tilt_deg}°`,
     `- Directions: ${m.pusher.direction_frame}`, '');
   L.push(`## Objects`, '', `| Object | Mass | Verdict | Why | Safest side | Median push force |`, `|---|---|---|---|---|---|`);
-  const order = ['fall', 'tip', 'heavy', 'unreach', 'safe'];
+  const order = ['fall', 'tip', 'roll', 'heavy', 'unreach', 'safe'];
   for (const r of [...m.objects].sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict)))
     L.push(`| ${r.label} | ${fmtMass(r.mass_kg)} | ${r.verdict_name} | ${r.reasons.join('; ')} | ${r.safest_direction ?? '-'} | ${r.push_force_N_median} N |`);
   L.push('', `## Limits`, '',
     `- Shapes are simple boxes, cylinders and spheres from one photo; the hidden back of each object is guessed.`,
     `- Mass and friction come from a class table, not from the photo, so "too heavy" depends on those guesses.`,
-    `- The robot fingertip is an ideal position-controlled probe; "too heavy" is decided from the measured push force after the run, not by stopping the probe.`,
+    `- The fingertip is position-controlled with a force cut-off; a real robot's force control is smoother.`,
     `- Furniture is fixed in place. Only the fingertip touches things in the physics; the arm is only checked for free space (35 cm, straight back from the fingertip).`, '');
   return L.join('\n');
 }
