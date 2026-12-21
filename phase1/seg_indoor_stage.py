@@ -15,6 +15,9 @@ import torch
 from PIL import Image
 
 SEM = {"floor": 1, "wall": 2, "ceiling": 3}
+# Big furniture is often scored low (a plain white wardrobe looks like wall) and then lost to the
+# "wall" segment. Such classes get a second chance at a lower score if their mask is large.
+BIG_FURNITURE = {"wardrobe", "cabinet", "shelf", "refrigerator"}
 
 # SAM 3 text prompt -> canonical class (the class names room_twin.py knows).
 SAM3_PROMPTS = {
@@ -62,6 +65,10 @@ ap.add_argument("--image", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--backend", default="auto", choices=["auto", "sam3", "mask2former"])
 ap.add_argument("--score", type=float, default=0.4)
+ap.add_argument("--rescue-score", type=float, default=0.15,
+                help="lower score accepted for BIG furniture (wardrobe, cabinet, shelf, fridge) covering a large "
+                     "area; 0 turns the rescue off")
+ap.add_argument("--rescue-min-area", type=float, default=0.015, help="fraction of the photo a rescued mask must cover")
 ap.add_argument("--fp16", type=int, default=1, help="1 = half precision on the GPU (less memory)")
 ap.add_argument("--m2f-model", default="facebook/mask2former-swin-large-ade-panoptic")
 a = ap.parse_args()
@@ -93,15 +100,20 @@ def run_sam3():
     proc = Sam3Processor.from_pretrained("facebook/sam3")
     found = []
     for prompt, cls in SAM3_PROMPTS.items():
+        rescue = cls in BIG_FURNITURE and 0 < a.rescue_score < a.score
         inputs = proc(images=image, text=prompt, return_tensors="pt").to(dev)
         with torch.no_grad(), autocast():
             outputs = to_float(model(**inputs))
         res = proc.post_process_instance_segmentation(
-            outputs, threshold=a.score, mask_threshold=0.5,
+            outputs, threshold=a.rescue_score if rescue else a.score, mask_threshold=0.5,
             target_sizes=inputs.get("original_sizes").tolist())[0]
         for m, s in zip(res["masks"], res["scores"]):
-            found.append({"class": cls, "raw": prompt, "score": float(s),
-                          "mask": np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)})
+            m = np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)
+            low = float(s) < a.score
+            if low and m.mean() < a.rescue_min_area:
+                continue                 # low-score big-furniture masks only count when they are large
+            found.append({"class": cls, "raw": prompt + (" (low-score rescue)" if low else ""),
+                          "score": float(s), "mask": m, "rescued": low})
         if len(res["masks"]):
             print(f"  '{prompt}': {len(res['masks'])}")
     return found
@@ -130,7 +142,43 @@ def run_mask2former():
         found.append({"class": cls, "raw": raw, "score": float(info.get("score", 1.0)), "mask": seg == info["id"]})
     if skipped:
         print("  ignored ADE classes (not in the room class table):", skipped)
+    if 0 < a.rescue_score < a.score:
+        found += rescue_big_furniture(outputs, model.config.id2label)
     return found
+
+
+def rescue_big_furniture(outputs, id2label):
+    """Second look at the queries panoptic post-processing threw away: keep big-furniture ones that
+    have at least rescue_score probability for a big-furniture class and a large mask.
+
+    The panoptic step keeps a query only if its TOP class scores >= --score. A white wardrobe can come out
+    as 'wall 0.5 / wardrobe 0.3' and vanish. Here the wardrobe probability alone is checked.
+    Pixels already given to an object are not taken (the de-duplication below handles that)."""
+    big_ids = [i for i, n in id2label.items() if ADE_MAP.get(ade_name(n)) in BIG_FURNITURE]
+    if not big_ids:
+        return []
+    probs = torch.softmax(outputs["class_queries_logits"][0].float(), dim=-1)[:, :-1]    # drop "no object"
+    big_p, big_k = probs[:, big_ids].max(dim=-1)
+    # same mask resizing as the panoptic post-processing (384 x 384, then the photo size)
+    ml = outputs["masks_queries_logits"][0].float()[None]
+    ml = torch.nn.functional.interpolate(ml, size=(384, 384), mode="bilinear", align_corners=False)
+    out = []
+    for q in torch.nonzero(big_p >= a.rescue_score).flatten().tolist():
+        lab = big_ids[int(big_k[q])]
+        mq = torch.nn.functional.interpolate(ml[:, q:q + 1], size=(H, W), mode="bilinear", align_corners=False)
+        m = (mq[0, 0].sigmoid() > 0.5).cpu().numpy()
+        if m.mean() < a.rescue_min_area:
+            continue
+        if int(probs[q].argmax()) == lab and float(probs[q].max()) >= a.score:
+            continue                     # the panoptic pass already kept this query
+        if m.any(axis=0).mean() > 0.6:
+            continue                     # spans most of the photo width: a wall, not furniture
+        name = ade_name(id2label[lab])
+        p = float(big_p[q])
+        print(f"  rescued low-score {name}: p={p:.2f}, {100 * m.mean():.1f}% of the photo")
+        out.append({"class": ADE_MAP[name], "raw": f"{name} (low-score rescue)", "score": p, "mask": m,
+                    "rescued": True})
+    return out
 
 
 backend = a.backend
@@ -169,7 +217,7 @@ for f in cands:
     ys, xs = np.nonzero(free)
     n_same = sum(o["class"] == f["class"] for o in objects) + 1
     objects.append({"id": oid, "class": f["class"], "label": f"{f['class']} {n_same}", "raw_label": f["raw"],
-                    "score": round(f["score"], 3), "pixels": int(free.sum()),
+                    "score": round(f["score"], 3), "pixels": int(free.sum()), "rescued": bool(f.get("rescued")),
                     "bbox_xyxy": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]})
 semantic[instance > 0] = 0
 print(f"{len(objects)} objects:", sorted({o['class'] for o in objects}))

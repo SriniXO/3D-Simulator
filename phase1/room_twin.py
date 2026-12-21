@@ -44,6 +44,8 @@ CLASSES = {
     "counter":      _c("furniture", "box", 400, 30, 300, 0.5, 0.05, "wood/stone", (0.6, 0.5, 0.9), 4.0),
     "cabinet":      _c("furniture", "box", 200, 10, 150, 0.5, 0.05, "wood", (0.5, 0.3, 0.7), 3.0),
     "wardrobe":     _c("furniture", "box", 150, 30, 200, 0.5, 0.05, "wood", (0.6, 0.5, 0.7), 3.0),
+    # found from depth only (labelled "wall" by segmentation but stands on the floor in front of the wall)
+    "tall furniture": _c("furniture", "box", 150, 20, 200, 0.5, 0.05, "unknown", (0.6, 0.4, 0.7), 3.0),
     "shelf":        _c("furniture", "shelf", 150, 10, 120, 0.5, 0.05, "wood", (0.3, 0.25, 0.45), 3.0),
     "sofa":         _c("furniture", "box", 80, 30, 120, 0.7, 0.10, "fabric", (1.0, 0.8, 1.0), 3.5),
     "bed":          _c("furniture", "box", 60, 30, 150, 0.7, 0.10, "fabric", (1.0, 1.0, 2.1), 2.5),
@@ -198,11 +200,88 @@ def robust_points(P, k=3.0, floor_m=0.12):
     return P[np.abs(r - med) < max(floor_m, k * mad)]
 
 
+def components(mask, close=2):
+    """4-connected components of a boolean mask (pure NumPy). Gaps up to `close` px are bridged.
+    Returns an int32 label image (0 = background, 1..k) restricted to the original mask."""
+    grown = mask.copy()
+    for _ in range(close):
+        g = grown.copy()
+        g[1:, :] |= grown[:-1, :]; g[:-1, :] |= grown[1:, :]
+        g[:, 1:] |= grown[:, :-1]; g[:, :-1] |= grown[:, 1:]
+        grown = g
+    h, w = mask.shape
+    big = h * w + 1
+    lab = np.where(grown, np.arange(h * w).reshape(h, w), big)
+    while True:                      # propagate the smallest index through each component
+        new = lab.copy()
+        new[1:, :] = np.minimum(new[1:, :], lab[:-1, :]); new[:-1, :] = np.minimum(new[:-1, :], lab[1:, :])
+        new[:, 1:] = np.minimum(new[:, 1:], lab[:, :-1]); new[:, :-1] = np.minimum(new[:, :-1], lab[:, 1:])
+        new[~grown] = big
+        flat = new.ravel()           # pointer jumping: follow labels to their root, much faster
+        m = flat < big
+        flat[m] = flat[flat[m]]
+        if np.array_equal(new, lab):
+            break
+        lab = new
+    out = np.zeros((h, w), np.int32)
+    ids = np.unique(lab[mask])
+    ids = ids[ids < big]
+    out[mask] = np.searchsorted(ids, lab[mask]) + 1
+    return out
+
+
+def find_wall_furniture(L, valid, semantic, instance, walls_aligned, ceiling, ceiling_seen,
+                        tol=0.07, min_frac=0.006):
+    """Tall furniture that segmentation called 'wall' (e.g. a white wardrobe against a white wall).
+
+    A vertical plane fitted to 'wall' pixels is really furniture when the patch of it we see
+    (a) stands on the floor, (b) stops clearly below the ceiling with something visible above it,
+    and (c) is no wider than a big wardrobe. Real walls reach the ceiling or leave the photo at the top.
+    Returns a list of (pixel mask, info dict)."""
+    H, W = semantic.shape
+    free = valid & (instance == 0) & ((semantic == SEM_WALL) | (semantic == 0))
+    found = []
+    taken = np.zeros_like(free)
+    for wa in walls_aligned:
+        ax = 0 if wa["axis"] == "x" else 2
+        on = free & ~taken & (np.abs(L[..., ax] - wa["at"]) < tol)
+        if on.sum() < min_frac * H * W:
+            continue
+        comp = components(on)
+        for k in range(1, comp.max() + 1):
+            m = comp == k
+            n = int(m.sum())
+            if n < min_frac * H * W:
+                continue
+            P = L[m]
+            bottom, top = np.percentile(P[:, 1], [2, 98])
+            along = P[:, 2 - ax]                       # horizontal coordinate along the plane
+            width = float(np.percentile(along, 98) - np.percentile(along, 2))
+            rows = np.nonzero(m.any(axis=1))[0]
+            touches_top = rows[0] <= 2
+            why = None
+            if touches_top:
+                why = "leaves the photo at the top"
+            elif top > ceiling - (0.25 if ceiling_seen else 0.5):
+                why = f"reaches the ceiling (top {top:.2f} m)"
+            elif bottom > 0.35:
+                why = f"does not stand on the floor (bottom {bottom:.2f} m)"
+            elif top < 0.6:
+                why = "too low"
+            elif not 0.3 <= width <= 3.0:
+                why = f"width {width:.2f} m"
+            if why is None:
+                found.append((m, {"wall_at_m": round(float(wa["at"]), 3), "axis": wa["axis"], "pixels": n,
+                                  "top_m": round(float(top), 2), "width_m": round(width, 2)}))
+                taken |= m
+    return found
+
+
 # ---------------------------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------------------------
 def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Reconstructed room",
-                    cam_height_guess=1.4, default_ceiling=2.6, log=print):
+                    cam_height_guess=1.4, default_ceiling=2.6, find_tall_furniture=True, log=print):
     rng = np.random.default_rng(0)
     H, W = depth.shape
     depth = depth.astype(np.float64)
@@ -282,17 +361,13 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
     L = L @ Ry.T
     log(f"walls found: {len(walls)}; room yaw correction {math.degrees(yaw):.1f} deg")
 
-    wall_info = []
-    bounds = {"xmin": None, "xmax": None, "zmin": None, "zmax": None}
+    walls_aligned = []
     for w in walls:
         pts = np.c_[w["pts"][:, 0], np.zeros(len(w["pts"])), w["pts"][:, 1]] @ Ry.T
         nx, _, nz = Ry @ np.array([w["normal_xz"][0], 0, w["normal_xz"][1]])
         axis = "x" if abs(nx) > abs(nz) else "z"
-        val = float(np.median(pts[:, 0 if axis == "x" else 2]))
-        side = ("xmin" if val < 0 else "xmax") if axis == "x" else ("zmin" if val < 0 else "zmax")
-        cur = bounds[side]
-        bounds[side] = val if cur is None else (min(cur, val) if side.endswith("min") else max(cur, val))
-        wall_info.append({"axis": axis, "at_m": round(val, 3), "side": side, "inliers": w["inliers"]})
+        walls_aligned.append({"axis": axis, "at": float(np.median(pts[:, 0 if axis == "x" else 2])),
+                              "inliers": w["inliers"]})
 
     # 3. Ceiling height.
     ceil_m = (semantic == SEM_CEILING) & valid
@@ -305,6 +380,48 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
         notes.append(f"Ceiling height {ceiling:.2f} m out of range, clamped.")
         ceiling = float(np.clip(ceiling, 2.2, 4.5))
     log(f"ceiling {ceiling:.2f} m ({ceil_src})")
+
+    # 3b. Tall furniture hiding in the wall mask (segmentation often calls a plain wardrobe "wall").
+    #     Each one becomes a new instance, and the plane it came from no longer counts as a wall.
+    objects = list(objects)
+    instance = instance.copy()
+    semantic = semantic.copy()
+    next_id = int(max([int(o["id"]) for o in objects] + [int(instance.max()), 0])) + 1
+    n_tall = 0
+    furniture_planes = set()
+    if find_tall_furniture and walls_aligned:
+        for m, inf in find_wall_furniture(L, valid, semantic, instance, walls_aligned, ceiling,
+                                          ceil_src == "ceiling mask"):
+            n_tall += 1
+            instance[m] = next_id
+            semantic[m] = 0
+            objects.append({"id": next_id, "class": "tall furniture", "label": f"tall furniture {n_tall}",
+                            "score": 0.5, "from_depth": inf})
+            furniture_planes.add((inf["axis"], inf["wall_at_m"]))
+            log(f"tall furniture {n_tall}: labelled 'wall' but stands in front of it "
+                f"({inf['width_m']} m wide, {inf['top_m']} m tall, {inf['pixels']} px)")
+            notes.append(f"tall furniture {n_tall} was found from depth (segmentation called it wall); "
+                         "its class is unknown, so mass and depth are rough.")
+            next_id += 1
+    for wa in walls_aligned:
+        ax = 0 if wa["axis"] == "x" else 2
+        still = (semantic == SEM_WALL) & valid & (L[..., 1] > 0.15) & (np.abs(L[..., ax] - wa["at"]) < 0.04)
+        wa["is_wall"] = (wa["axis"], round(wa["at"], 3)) not in furniture_planes or \
+            still.sum() > 0.5 * wa["inliers"]
+
+    wall_info = []
+    bounds = {"xmin": None, "xmax": None, "zmin": None, "zmax": None}
+    for wa in walls_aligned:
+        axis, val = wa["axis"], wa["at"]
+        side = ("xmin" if val < 0 else "xmax") if axis == "x" else ("zmin" if val < 0 else "zmax")
+        entry = {"axis": axis, "at_m": round(val, 3), "side": side, "inliers": wa["inliers"]}
+        if not wa["is_wall"]:
+            entry["note"] = "front of tall furniture, not a wall"
+            wall_info.append(entry)
+            continue
+        cur = bounds[side]
+        bounds[side] = val if cur is None else (min(cur, val) if side.endswith("min") else max(cur, val))
+        wall_info.append(entry)
 
     # 4. Objects and furniture from instance masks.
     color_of = {}
@@ -344,6 +461,11 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
         base = {"label": ob["label"], "class": ob["class"], "material": info["material"],
                 "confidence": round(conf, 2), "pixels": int(m.sum()), "mask_id": int(ob["id"]),
                 "cut_by_photo_edge": cut}
+        if ob.get("from_depth"):
+            base["found_by"] = "depth (segmentation called it wall)"
+        elif ob.get("rescued"):
+            base["found_by"] = "low-score segmentation rescue"
+            notes.append(f"{ob['label']}: low segmentation score ({conf:.2f}), kept because it is large; check it.")
         if info["role"] == "furniture":
             kind = info["kind"]
             item = dict(base, kind=kind, size=[wdt, top, dep], position=[cx, 0.0, cz], yaw=0, movable=False)
