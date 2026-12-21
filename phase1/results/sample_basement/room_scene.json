@@ -2,8 +2,8 @@
   "name": "Room twin (sample)",
   "units": "meters, y is up, floor at y = 0. Positions are the bottom-center of each item.",
   "room": {
-    "width": 6.03,
-    "depth": 7.1,
+    "width": 4.38,
+    "depth": 3.6,
     "height": 2.08
   },
   "furniture": [
@@ -17,19 +17,19 @@
       "cut_by_photo_edge": false,
       "kind": "box",
       "size": [
-        0.919,
+        0.527,
         0.928,
-        0.46
+        0.366
       ],
       "position": [
-        -0.392,
+        -1.137,
         0.0,
-        0.392
+        -1.303
       ],
       "yaw": 0,
       "movable": false,
       "color": "#150704",
-      "mass_guess_kg": 78.5,
+      "mass_guess_kg": 35.8,
       "note": "fixed in the physics demo"
     },
     {
@@ -48,18 +48,87 @@
         0.632
       ],
       "position": [
-        0.483,
+        -0.342,
         0.0,
-        0.316
+        -1.429
       ],
       "yaw": 0,
       "movable": false,
       "color": "#d3e2ee",
       "mass_guess_kg": 162.7,
       "note": "fixed in the physics demo"
+    },
+    {
+      "label": "unseen support 1",
+      "class": "unseen support",
+      "material": "unknown",
+      "confidence": 0.3,
+      "pixels": 0,
+      "mask_id": 0,
+      "cut_by_photo_edge": false,
+      "color": "#9a9a9a",
+      "kind": "box",
+      "size": [
+        0.424,
+        0.838,
+        0.347
+      ],
+      "position": [
+        -1.915,
+        0.0,
+        -1.047
+      ],
+      "yaw": 75.0,
+      "movable": false,
+      "found_by": "added under box 3: it was seen 0.84 m above the floor with nothing detected under it",
+      "mass_guess_kg": 18.5,
+      "note": "fixed in the physics demo"
     }
   ],
   "objects": [
+    {
+      "label": "chair 1",
+      "class": "chair",
+      "material": "wood/plastic",
+      "confidence": 0.78,
+      "pixels": 3311,
+      "mask_id": 4,
+      "cut_by_photo_edge": true,
+      "shape": "box",
+      "size": [
+        0.084,
+        0.824,
+        0.4
+      ],
+      "position": [
+        1.685,
+        0.0,
+        -0.299
+      ],
+      "yaw": 0.0,
+      "movable": true,
+      "color": "#8e7d5c",
+      "support": "floor",
+      "mass": 2.0,
+      "friction": 0.5,
+      "restitution": 0.05,
+      "mass_source": "class prior: 30 kg/m3 x 27.6 L, clamped to (2, 15) kg",
+      "push_estimate": {
+        "response": "tips",
+        "easiest_axis": "x",
+        "force_N": 2.0,
+        "tips_if_pushed": [
+          "x",
+          "z"
+        ],
+        "risk": "medium",
+        "why": [
+          "tips when pushed"
+        ],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    },
     {
       "label": "box 1",
       "class": "box",
@@ -71,26 +140,26 @@
       "shape": "box",
       "size": [
         0.435,
-        0.29,
-        0.35
+        0.284,
+        0.348
       ],
       "position": [
-        1.288,
+        0.464,
         0.0,
-        0.497
+        -1.247
       ],
-      "yaw": 0,
+      "yaw": 0.0,
       "movable": true,
       "color": "#908891",
       "support": "floor",
-      "mass": 2.649,
+      "mass": 2.582,
       "friction": 0.55,
       "restitution": 0.1,
-      "mass_source": "class prior: 60 kg/m3 x 44.1 L, clamped to (0.2, 15) kg",
+      "mass_source": "class prior: 60 kg/m3 x 43.0 L, clamped to (0.2, 15) kg",
       "push_estimate": {
         "response": "slides",
         "easiest_axis": "x",
-        "force_N": 14.29,
+        "force_N": 13.93,
         "tips_if_pushed": [],
         "risk": "low",
         "why": [],
@@ -108,27 +177,27 @@
       "cut_by_photo_edge": false,
       "shape": "box",
       "size": [
-        0.384,
+        0.361,
         0.338,
-        0.307
+        0.303
       ],
       "position": [
-        -0.307,
+        -1.131,
         0.0,
-        1.056
+        -0.678
       ],
-      "yaw": 0,
+      "yaw": 0.0,
       "movable": true,
       "color": "#5b6daf",
       "support": "floor",
-      "mass": 2.396,
+      "mass": 2.22,
       "friction": 0.55,
       "restitution": 0.1,
-      "mass_source": "class prior: 60 kg/m3 x 39.9 L, clamped to (0.2, 15) kg",
+      "mass_source": "class prior: 60 kg/m3 x 37.0 L, clamped to (0.2, 15) kg",
       "push_estimate": {
         "response": "slides",
         "easiest_axis": "x",
-        "force_N": 12.93,
+        "force_N": 11.98,
         "tips_if_pushed": [],
         "risk": "low",
         "why": [],
@@ -146,113 +215,35 @@
       "cut_by_photo_edge": false,
       "shape": "cylinder",
       "size": [
-        0.103,
+        0.119,
         0.176
       ],
       "position": [
-        1.296,
-        0.0,
-        0.105
+        0.464,
+        0.284,
+        -1.352
       ],
-      "yaw": 0,
+      "yaw": 0.0,
       "movable": true,
       "color": "#8896ba",
-      "support": "floor",
-      "mass": 0.667,
+      "support": "box 1",
+      "mass": 0.881,
       "friction": 0.45,
       "restitution": 0.1,
-      "mass_source": "class prior: 450 kg/m3 x 1.5 L, clamped to (0.05, 2) kg",
+      "mass_source": "class prior: 450 kg/m3 x 2.0 L, clamped to (0.05, 2) kg",
       "push_estimate": {
         "response": "slides",
         "easiest_axis": "x",
-        "force_N": 2.94,
+        "force_N": 3.89,
         "tips_if_pushed": [],
-        "risk": "medium",
+        "risk": "high",
         "why": [
-          "fragile"
+          "fragile",
+          "on box 1",
+          "7 cm from the edge"
         ],
-        "elevated": false,
-        "edge_distance_m": null
-      }
-    },
-    {
-      "label": "chair 2",
-      "class": "chair",
-      "material": "wood/plastic",
-      "confidence": 0.82,
-      "pixels": 3655,
-      "mask_id": 6,
-      "cut_by_photo_edge": false,
-      "shape": "box",
-      "size": [
-        0.734,
-        0.524,
-        0.7
-      ],
-      "position": [
-        1.525,
-        0.0,
-        -2.608
-      ],
-      "yaw": 0,
-      "movable": true,
-      "color": "#131006",
-      "support": "floor",
-      "mass": 8.078,
-      "friction": 0.5,
-      "restitution": 0.05,
-      "mass_source": "class prior: 30 kg/m3 x 269.3 L, clamped to (2, 15) kg",
-      "push_estimate": {
-        "response": "slides",
-        "easiest_axis": "x",
-        "force_N": 39.62,
-        "tips_if_pushed": [],
-        "risk": "low",
-        "why": [],
-        "elevated": false,
-        "edge_distance_m": null
-      }
-    },
-    {
-      "label": "chair 1",
-      "class": "chair",
-      "material": "wood/plastic",
-      "confidence": 0.78,
-      "pixels": 3311,
-      "mask_id": 4,
-      "cut_by_photo_edge": true,
-      "shape": "box",
-      "size": [
-        0.084,
-        0.245,
-        0.4
-      ],
-      "position": [
-        2.51,
-        0.0,
-        1.446
-      ],
-      "yaw": 0,
-      "movable": true,
-      "color": "#8e7d5c",
-      "support": "floor",
-      "mass": 2.0,
-      "friction": 0.5,
-      "restitution": 0.05,
-      "mass_source": "class prior: 30 kg/m3 x 8.2 L, clamped to (2, 15) kg",
-      "push_estimate": {
-        "response": "tips",
-        "easiest_axis": "x",
-        "force_N": 6.7,
-        "tips_if_pushed": [
-          "x"
-        ],
-        "risk": "medium",
-        "why": [
-          "tips when pushed"
-        ],
-        "elevated": false,
-        "edge_distance_m": null
+        "elevated": true,
+        "edge_distance_m": 0.069
       }
     },
     {
@@ -265,45 +256,43 @@
       "cut_by_photo_edge": false,
       "shape": "box",
       "size": [
-        0.129,
+        0.384,
         0.271,
-        0.347
+        0.307
       ],
       "position": [
-        -0.999,
-        0.0,
-        0.723
+        -1.915,
+        0.838,
+        -1.047
       ],
-      "yaw": 0,
+      "yaw": 75.0,
       "movable": true,
       "color": "#464f6d",
-      "support": "floor",
-      "mass": 0.728,
+      "support": "unseen support 1",
+      "mass": 1.921,
       "friction": 0.55,
       "restitution": 0.1,
-      "mass_source": "class prior: 60 kg/m3 x 12.1 L, clamped to (0.2, 15) kg",
+      "mass_source": "class prior: 60 kg/m3 x 32.0 L, clamped to (0.2, 15) kg",
       "push_estimate": {
-        "response": "tips",
+        "response": "slides",
         "easiest_axis": "x",
-        "force_N": 3.39,
-        "tips_if_pushed": [
-          "x"
-        ],
+        "force_N": 10.36,
+        "tips_if_pushed": [],
         "risk": "medium",
         "why": [
-          "tips when pushed"
+          "on unseen support 1"
         ],
-        "elevated": false,
-        "edge_distance_m": null
+        "elevated": true,
+        "edge_distance_m": 0.223
       }
     }
   ],
   "twin": {
     "camera": {
       "position": [
-        2.513,
+        1.688,
         1.458,
-        2.948
+        1.202
       ],
       "height_m": 1.458,
       "pitch_roll_deg": 12.9,
@@ -332,9 +321,9 @@
         ]
       ],
       "t_cam_to_room": [
-        2.513,
+        1.688,
         1.458,
-        2.948
+        1.202
       ]
     },
     "floor": {
@@ -352,32 +341,63 @@
         "axis": "z",
         "at_m": -3.089,
         "side": "zmin",
-        "inliers": 22795
+        "inliers": 22795,
+        "note": "same wall (small offset)"
       },
       {
         "axis": "z",
         "at_m": -6.495,
         "side": "zmin",
-        "inliers": 13341
+        "inliers": 13341,
+        "note": "seen through an opening (behind the room wall)"
       },
       {
         "axis": "z",
         "at_m": -3.005,
         "side": "zmin",
-        "inliers": 13150
+        "inliers": 13150,
+        "note": "room wall"
       }
     ],
+    "room_extent": {
+      "sides": {
+        "xmin": "floor seen (no wall)",
+        "xmax": "floor seen (no wall)",
+        "zmin": "wall",
+        "zmax": "behind the camera (not seen)"
+      },
+      "reliable": false,
+      "warnings": [
+        "no wall seen on 2 sides (xmin, xmax): those sides end where the visible floor ends",
+        "1 item(s) behind the room wall were left out",
+        "part of another room is visible through an opening"
+      ],
+      "left_out_behind_wall": [
+        {
+          "label": "chair 2",
+          "class": "chair",
+          "behind_wall": "zmin"
+        }
+      ]
+    },
     "ceiling": {
       "height_m": 2.079,
       "source": "ceiling mask"
     },
     "notes": [
-      "tall furniture 1 was found from depth (segmentation called it wall); its class is unknown, so mass and depth are rough."
+      "tall furniture 1 was found from depth (segmentation called it wall); its class is unknown, so mass and depth are rough.",
+      "chair 1: bottom is outside the photo, extended down to the floor.",
+      "Left out because they are behind the room wall (another room seen through an opening): chair 2.",
+      "box 3: nothing detected under it, so an 'unseen support 1' box was added."
     ],
+    "validation": {
+      "overlaps_after_cleanup": [],
+      "ok": true
+    },
     "assumptions": [
       "Only the front of each object is seen; depth (thickness) comes from a class prior.",
       "Mass, friction and bounciness come from the class table, not from the photo.",
-      "Furniture is axis-aligned with the walls and fixed in place in the physics demo.",
+      "Furniture is axis-aligned with the walls and fixed in place in the physics demo; objects may be turned (yaw).",
       "push_estimate is a static rule of thumb (push at mid-height); the simulated pusher replaces it."
     ],
     "source": {
@@ -392,7 +412,7 @@
         "depth": 2.56,
         "segmentation": 1.38
       },
-      "rebuilt": "2026-12-21: room_twin.py re-run on CPU with the same Kaggle depth + masks (tall-furniture check added)"
+      "rebuilt": "2026-12-21: room_twin.py re-run on CPU with the same Kaggle depth + masks (shape fixes: tall furniture, room extent, supports, overlaps)"
     }
   }
 }
