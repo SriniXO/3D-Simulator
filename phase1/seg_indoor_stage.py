@@ -1,0 +1,198 @@
+"""Stage 2 (Phase 1): indoor segmentation, runs in the 'seg' env.
+
+Writes masks.npz (semantic: 0 none, 1 floor, 2 wall, 3 ceiling; instance: 0 none, k = object k),
+instances.json and segmentation_overlay.png.
+
+Backends: SAM 3 (text prompts, gated on Hugging Face, needs HF_TOKEN) or
+Mask2Former ADE20K panoptic (open, 150 indoor + outdoor classes).
+"""
+import argparse, json, os, re, time, traceback
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+from PIL import Image
+
+SEM = {"floor": 1, "wall": 2, "ceiling": 3}
+
+# SAM 3 text prompt -> canonical class (the class names room_twin.py knows).
+SAM3_PROMPTS = {
+    "floor": "floor", "rug": "floor", "carpet": "floor",
+    "wall": "wall", "door": "wall", "window": "wall",
+    "ceiling": "ceiling",
+    "table": "table", "desk": "table", "coffee table": "table", "kitchen counter": "counter",
+    "cabinet": "cabinet", "chest of drawers": "cabinet", "wardrobe": "wardrobe", "shelf": "shelf",
+    "bookcase": "shelf", "sofa": "sofa", "bed": "bed", "refrigerator": "refrigerator",
+    "chair": "chair", "armchair": "armchair", "stool": "stool", "bench": "bench",
+    "cardboard box": "box", "plastic storage bin": "bin", "basket": "basket", "bag": "bag",
+    "trash can": "trash can", "bottle": "bottle", "cup": "cup", "mug": "cup", "vase": "vase",
+    "book": "book", "lamp": "lamp", "potted plant": "plant", "laptop": "laptop",
+    "computer monitor": "monitor", "television": "monitor", "pillow": "soft", "cushion": "soft",
+    "clock": "clock", "fan": "fan", "ball": "ball", "microwave": "microwave", "toy": "soft",
+}
+
+# ADE20K label (first name before ',' or ';', lower-case) -> canonical class.
+ADE_MAP = {
+    "floor": "floor", "rug": "floor", "carpet": "floor",
+    "wall": "wall", "windowpane": "wall", "window": "wall", "door": "wall", "double door": "wall",
+    "screen door": "wall", "painting": "wall", "picture": "wall", "poster": "wall", "bulletin board": "wall",
+    "ceiling": "ceiling",
+    "table": "table", "desk": "table", "coffee table": "table", "pool table": "table",
+    "counter": "counter", "countertop": "counter", "kitchen island": "counter", "buffet": "cabinet",
+    "cabinet": "cabinet", "chest of drawers": "cabinet", "chest": "cabinet", "case": "cabinet",
+    "wardrobe": "wardrobe", "closet": "wardrobe", "press": "wardrobe",
+    "shelf": "shelf", "bookcase": "shelf", "sofa": "sofa", "couch": "sofa", "bed": "bed",
+    "refrigerator": "refrigerator", "icebox": "refrigerator",
+    "stove": "appliance", "oven": "appliance", "dishwasher": "appliance", "washer": "appliance",
+    "bathtub": "bathtub", "sink": "fixture", "toilet": "fixture", "fireplace": "fixture", "radiator": "fixture",
+    "chair": "chair", "swivel chair": "chair", "seat": "chair", "armchair": "armchair", "stool": "stool",
+    "bench": "bench", "ottoman": "ottoman", "pouf": "ottoman",
+    "box": "box", "basket": "basket", "bag": "bag", "ashcan": "trash can", "trash can": "trash can",
+    "bottle": "bottle", "vase": "vase", "glass": "glass", "plate": "plate", "tray": "tray",
+    "book": "book", "lamp": "lamp", "plant": "plant", "flower": "plant", "pot": "plant", "flowerpot": "plant",
+    "computer": "computer", "monitor": "monitor", "crt screen": "monitor", "television receiver": "monitor",
+    "television": "monitor", "cushion": "soft", "pillow": "soft", "blanket": "soft", "towel": "soft",
+    "apparel": "soft", "plaything": "soft", "toy": "soft", "clock": "clock", "fan": "fan", "ball": "ball",
+    "microwave": "microwave", "barrel": "barrel",
+}
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--image", required=True)
+ap.add_argument("--out", required=True)
+ap.add_argument("--backend", default="auto", choices=["auto", "sam3", "mask2former"])
+ap.add_argument("--score", type=float, default=0.4)
+ap.add_argument("--fp16", type=int, default=1, help="1 = half precision on the GPU (less memory)")
+ap.add_argument("--m2f-model", default="facebook/mask2former-swin-large-ade-panoptic")
+a = ap.parse_args()
+
+out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+dev = "cuda" if torch.cuda.is_available() else "cpu"
+use_fp16 = bool(a.fp16) and dev == "cuda"
+image = Image.open(a.image).convert("RGB")
+W, H = image.size
+rgb = np.asarray(image)
+t0 = time.time()
+
+
+def autocast():
+    return torch.autocast(device_type="cuda", dtype=torch.float16, enabled=use_fp16)
+
+
+def to_float(outputs):
+    """Post-process in float32 (half-precision logits can misbehave in sigmoid / softmax)."""
+    for k, v in list(outputs.items()):
+        if torch.is_tensor(v) and v.is_floating_point():
+            outputs[k] = v.float()
+    return outputs
+
+
+def run_sam3():
+    from transformers import Sam3Model, Sam3Processor
+    model = Sam3Model.from_pretrained("facebook/sam3").to(dev).eval()
+    proc = Sam3Processor.from_pretrained("facebook/sam3")
+    found = []
+    for prompt, cls in SAM3_PROMPTS.items():
+        inputs = proc(images=image, text=prompt, return_tensors="pt").to(dev)
+        with torch.no_grad(), autocast():
+            outputs = to_float(model(**inputs))
+        res = proc.post_process_instance_segmentation(
+            outputs, threshold=a.score, mask_threshold=0.5,
+            target_sizes=inputs.get("original_sizes").tolist())[0]
+        for m, s in zip(res["masks"], res["scores"]):
+            found.append({"class": cls, "raw": prompt, "score": float(s),
+                          "mask": np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)})
+        if len(res["masks"]):
+            print(f"  '{prompt}': {len(res['masks'])}")
+    return found
+
+
+def ade_name(label):
+    return re.split(r"[,;]", label)[0].strip().lower()
+
+
+def run_mask2former():
+    from transformers import AutoImageProcessor, Mask2FormerForUniversalSegmentation
+    proc = AutoImageProcessor.from_pretrained(a.m2f_model)
+    model = Mask2FormerForUniversalSegmentation.from_pretrained(a.m2f_model).to(dev).eval()
+    inputs = proc(images=image, return_tensors="pt").to(dev)
+    with torch.no_grad(), autocast():
+        outputs = to_float(model(**inputs))
+    res = proc.post_process_panoptic_segmentation(outputs, threshold=a.score, target_sizes=[(H, W)])[0]
+    seg = res["segmentation"].cpu().numpy()
+    found, skipped = [], {}
+    for info in res["segments_info"]:
+        raw = model.config.id2label[info["label_id"]]
+        cls = ADE_MAP.get(ade_name(raw))
+        if cls is None:
+            skipped[ade_name(raw)] = skipped.get(ade_name(raw), 0) + 1
+            continue
+        found.append({"class": cls, "raw": raw, "score": float(info.get("score", 1.0)), "mask": seg == info["id"]})
+    if skipped:
+        print("  ignored ADE classes (not in the room class table):", skipped)
+    return found
+
+
+backend = a.backend
+if backend == "auto":
+    backend = "sam3" if os.environ.get("HF_TOKEN") else "mask2former"
+try:
+    print("Segmentation backend:", backend, "| fp16:", use_fp16)
+    found = run_sam3() if backend == "sam3" else run_mask2former()
+except Exception:
+    if backend != "sam3":
+        raise
+    traceback.print_exc()
+    print("\nSAM 3 failed (no access to facebook/sam3 yet?). Falling back to Mask2Former.")
+    backend = "mask2former"
+    found = run_mask2former()
+
+# Semantic map for floor / wall / ceiling; instance map for everything else.
+semantic = np.zeros((H, W), np.uint8)
+for f in sorted((f for f in found if f["class"] in SEM), key=lambda f: f["score"]):
+    semantic[f["mask"]] = SEM[f["class"]]
+
+# Objects: biggest first, and drop near-duplicates (SAM 3 finds the same table for "table" and "desk").
+instance = np.zeros((H, W), np.int32)
+objects = []
+min_px = max(80, int(0.0002 * W * H))
+cands = sorted((f for f in found if f["class"] not in SEM), key=lambda f: (-f["score"], -f["mask"].sum()))
+for f in cands:
+    m = f["mask"]
+    if m.sum() < min_px:
+        continue
+    free = m & (instance == 0)
+    if free.sum() < 0.5 * m.sum():       # mostly covered by an object we already have
+        continue
+    oid = len(objects) + 1
+    instance[free] = oid
+    ys, xs = np.nonzero(free)
+    n_same = sum(o["class"] == f["class"] for o in objects) + 1
+    objects.append({"id": oid, "class": f["class"], "label": f"{f['class']} {n_same}", "raw_label": f["raw"],
+                    "score": round(f["score"], 3), "pixels": int(free.sum()),
+                    "bbox_xyxy": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]})
+semantic[instance > 0] = 0
+print(f"{len(objects)} objects:", sorted({o['class'] for o in objects}))
+print("floor / wall / ceiling cover " + " / ".join(f"{100 * (semantic == v).mean():.0f}%" for v in (1, 2, 3)) + " of the photo")
+
+np.savez_compressed(out / "masks.npz", semantic=semantic, instance=instance)
+peak = torch.cuda.max_memory_allocated() / 2**30 if dev == "cuda" else 0.0
+(out / "instances.json").write_text(json.dumps({"backend": backend, "semantic_ids": SEM, "objects": objects,
+                                                 "gpu_peak_gb": round(peak, 2)}, indent=2))
+
+# Overlay preview.
+rng = np.random.default_rng(0)
+over = rgb.astype(np.float32).copy()
+for v, c in ((1, (60, 200, 60)), (2, (70, 110, 230)), (3, (230, 200, 60))):
+    over[semantic == v] = 0.55 * over[semantic == v] + 0.45 * np.array(c)
+for o in objects:
+    m = instance == o["id"]
+    over[m] = 0.4 * over[m] + 0.6 * rng.integers(40, 255, 3)
+over = over.astype(np.uint8)
+for o in objects:
+    x0, y0, x1, y1 = o["bbox_xyxy"]
+    cv2.rectangle(over, (x0, y0), (x1, y1), (255, 255, 255), 1)
+    cv2.putText(over, f"{o['id']}:{o['class']}", (x0 + 2, max(12, y0 + 12)), cv2.FONT_HERSHEY_SIMPLEX,
+                0.45, (255, 255, 255), 1, cv2.LINE_AA)
+Image.fromarray(over).save(out / "segmentation_overlay.png")
+print(f"done in {time.time() - t0:.0f}s, GPU peak {peak:.2f} GB")

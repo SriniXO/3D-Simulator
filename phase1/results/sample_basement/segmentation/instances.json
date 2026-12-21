@@ -1,0 +1,109 @@
+{
+  "backend": "mask2former",
+  "semantic_ids": {
+    "floor": 1,
+    "wall": 2,
+    "ceiling": 3
+  },
+  "objects": [
+    {
+      "id": 1,
+      "class": "box",
+      "label": "box 1",
+      "raw_label": "box",
+      "score": 0.991,
+      "pixels": 6222,
+      "bbox_xyxy": [
+        324,
+        324,
+        425,
+        402
+      ]
+    },
+    {
+      "id": 2,
+      "class": "cabinet",
+      "label": "cabinet 1",
+      "raw_label": "cabinet",
+      "score": 0.99,
+      "pixels": 7995,
+      "bbox_xyxy": [
+        120,
+        211,
+        201,
+        343
+      ]
+    },
+    {
+      "id": 3,
+      "class": "box",
+      "label": "box 2",
+      "raw_label": "box",
+      "score": 0.98,
+      "pixels": 6067,
+      "bbox_xyxy": [
+        53,
+        302,
+        144,
+        385
+      ]
+    },
+    {
+      "id": 4,
+      "class": "chair",
+      "label": "chair 1",
+      "raw_label": "chair",
+      "score": 0.98,
+      "pixels": 4290,
+      "bbox_xyxy": [
+        600,
+        339,
+        639,
+        479
+      ]
+    },
+    {
+      "id": 5,
+      "class": "box",
+      "label": "box 3",
+      "raw_label": "box",
+      "score": 0.868,
+      "pixels": 2995,
+      "bbox_xyxy": [
+        28,
+        192,
+        100,
+        247
+      ]
+    },
+    {
+      "id": 6,
+      "class": "chair",
+      "label": "chair 2",
+      "raw_label": "chair",
+      "score": 0.821,
+      "pixels": 4631,
+      "bbox_xyxy": [
+        473,
+        167,
+        565,
+        234
+      ]
+    },
+    {
+      "id": 7,
+      "class": "bottle",
+      "label": "bottle 1",
+      "raw_label": "bottle",
+      "score": 0.736,
+      "pixels": 782,
+      "bbox_xyxy": [
+        384,
+        282,
+        410,
+        324
+      ]
+    }
+  ],
+  "gpu_peak_gb": 1.38
+}

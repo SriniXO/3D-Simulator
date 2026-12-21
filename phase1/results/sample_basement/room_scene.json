@@ -1,0 +1,368 @@
+{
+  "name": "Room twin (sample)",
+  "units": "meters, y is up, floor at y = 0. Positions are the bottom-center of each item.",
+  "room": {
+    "width": 6.03,
+    "depth": 7.1,
+    "height": 2.08
+  },
+  "furniture": [
+    {
+      "label": "cabinet 1",
+      "class": "cabinet",
+      "material": "wood",
+      "confidence": 0.99,
+      "pixels": 6943,
+      "mask_id": 2,
+      "cut_by_photo_edge": false,
+      "kind": "box",
+      "size": [
+        0.919,
+        0.928,
+        0.46
+      ],
+      "position": [
+        -0.392,
+        0.0,
+        0.392
+      ],
+      "yaw": 0,
+      "movable": false,
+      "color": "#150704",
+      "mass_guess_kg": 78.5,
+      "note": "fixed in the physics demo"
+    }
+  ],
+  "objects": [
+    {
+      "label": "box 1",
+      "class": "box",
+      "material": "cardboard",
+      "confidence": 0.99,
+      "pixels": 5443,
+      "mask_id": 1,
+      "cut_by_photo_edge": false,
+      "shape": "box",
+      "size": [
+        0.435,
+        0.29,
+        0.35
+      ],
+      "position": [
+        1.288,
+        0.0,
+        0.497
+      ],
+      "yaw": 0,
+      "movable": true,
+      "color": "#908891",
+      "support": "floor",
+      "mass": 2.649,
+      "friction": 0.55,
+      "restitution": 0.1,
+      "mass_source": "class prior: 60 kg/m3 x 44.1 L, clamped to (0.2, 15) kg",
+      "push_estimate": {
+        "response": "slides",
+        "easiest_axis": "x",
+        "force_N": 14.29,
+        "tips_if_pushed": [],
+        "risk": "low",
+        "why": [],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    },
+    {
+      "label": "box 2",
+      "class": "box",
+      "material": "cardboard",
+      "confidence": 0.98,
+      "pixels": 5088,
+      "mask_id": 3,
+      "cut_by_photo_edge": false,
+      "shape": "box",
+      "size": [
+        0.384,
+        0.338,
+        0.307
+      ],
+      "position": [
+        -0.307,
+        0.0,
+        1.056
+      ],
+      "yaw": 0,
+      "movable": true,
+      "color": "#5b6daf",
+      "support": "floor",
+      "mass": 2.396,
+      "friction": 0.55,
+      "restitution": 0.1,
+      "mass_source": "class prior: 60 kg/m3 x 39.9 L, clamped to (0.2, 15) kg",
+      "push_estimate": {
+        "response": "slides",
+        "easiest_axis": "x",
+        "force_N": 12.93,
+        "tips_if_pushed": [],
+        "risk": "low",
+        "why": [],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    },
+    {
+      "label": "bottle 1",
+      "class": "bottle",
+      "material": "glass/plastic",
+      "confidence": 0.74,
+      "pixels": 515,
+      "mask_id": 7,
+      "cut_by_photo_edge": false,
+      "shape": "cylinder",
+      "size": [
+        0.103,
+        0.176
+      ],
+      "position": [
+        1.296,
+        0.0,
+        0.105
+      ],
+      "yaw": 0,
+      "movable": true,
+      "color": "#8896ba",
+      "support": "floor",
+      "mass": 0.667,
+      "friction": 0.45,
+      "restitution": 0.1,
+      "mass_source": "class prior: 450 kg/m3 x 1.5 L, clamped to (0.05, 2) kg",
+      "push_estimate": {
+        "response": "slides",
+        "easiest_axis": "x",
+        "force_N": 2.94,
+        "tips_if_pushed": [],
+        "risk": "medium",
+        "why": [
+          "fragile"
+        ],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    },
+    {
+      "label": "chair 2",
+      "class": "chair",
+      "material": "wood/plastic",
+      "confidence": 0.82,
+      "pixels": 3655,
+      "mask_id": 6,
+      "cut_by_photo_edge": false,
+      "shape": "box",
+      "size": [
+        0.734,
+        0.524,
+        0.7
+      ],
+      "position": [
+        1.525,
+        0.0,
+        -2.608
+      ],
+      "yaw": 0,
+      "movable": true,
+      "color": "#131006",
+      "support": "floor",
+      "mass": 8.078,
+      "friction": 0.5,
+      "restitution": 0.05,
+      "mass_source": "class prior: 30 kg/m3 x 269.3 L, clamped to (2, 15) kg",
+      "push_estimate": {
+        "response": "slides",
+        "easiest_axis": "x",
+        "force_N": 39.62,
+        "tips_if_pushed": [],
+        "risk": "low",
+        "why": [],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    },
+    {
+      "label": "chair 1",
+      "class": "chair",
+      "material": "wood/plastic",
+      "confidence": 0.78,
+      "pixels": 3311,
+      "mask_id": 4,
+      "cut_by_photo_edge": true,
+      "shape": "box",
+      "size": [
+        0.084,
+        0.245,
+        0.4
+      ],
+      "position": [
+        2.51,
+        0.0,
+        1.446
+      ],
+      "yaw": 0,
+      "movable": true,
+      "color": "#8e7d5c",
+      "support": "floor",
+      "mass": 2.0,
+      "friction": 0.5,
+      "restitution": 0.05,
+      "mass_source": "class prior: 30 kg/m3 x 8.2 L, clamped to (2, 15) kg",
+      "push_estimate": {
+        "response": "tips",
+        "easiest_axis": "x",
+        "force_N": 6.7,
+        "tips_if_pushed": [
+          "x"
+        ],
+        "risk": "medium",
+        "why": [
+          "tips when pushed"
+        ],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    },
+    {
+      "label": "box 3",
+      "class": "box",
+      "material": "cardboard",
+      "confidence": 0.87,
+      "pixels": 2457,
+      "mask_id": 5,
+      "cut_by_photo_edge": false,
+      "shape": "box",
+      "size": [
+        0.129,
+        0.271,
+        0.347
+      ],
+      "position": [
+        -0.999,
+        0.0,
+        0.723
+      ],
+      "yaw": 0,
+      "movable": true,
+      "color": "#464f6d",
+      "support": "floor",
+      "mass": 0.728,
+      "friction": 0.55,
+      "restitution": 0.1,
+      "mass_source": "class prior: 60 kg/m3 x 12.1 L, clamped to (0.2, 15) kg",
+      "push_estimate": {
+        "response": "tips",
+        "easiest_axis": "x",
+        "force_N": 3.39,
+        "tips_if_pushed": [
+          "x"
+        ],
+        "risk": "medium",
+        "why": [
+          "tips when pushed"
+        ],
+        "elevated": false,
+        "edge_distance_m": null
+      }
+    }
+  ],
+  "twin": {
+    "camera": {
+      "position": [
+        2.513,
+        1.458,
+        2.948
+      ],
+      "height_m": 1.458,
+      "pitch_roll_deg": 12.9,
+      "yaw_correction_deg": 31.1,
+      "looks": "towards -z",
+      "f_px": 518.8295835359976,
+      "image_wh": [
+        640,
+        480
+      ],
+      "R_cam_to_room": [
+        [
+          0.858,
+          -0.039,
+          0.512
+        ],
+        [
+          -0.08,
+          0.975,
+          0.208
+        ],
+        [
+          -0.508,
+          -0.219,
+          0.833
+        ]
+      ],
+      "t_cam_to_room": [
+        2.513,
+        1.458,
+        2.948
+      ]
+    },
+    "floor": {
+      "source": "floor mask"
+    },
+    "walls": [
+      {
+        "axis": "z",
+        "at_m": -2.36,
+        "side": "zmin",
+        "inliers": 31987
+      },
+      {
+        "axis": "z",
+        "at_m": -3.089,
+        "side": "zmin",
+        "inliers": 22795
+      },
+      {
+        "axis": "z",
+        "at_m": -6.495,
+        "side": "zmin",
+        "inliers": 13341
+      },
+      {
+        "axis": "z",
+        "at_m": -3.005,
+        "side": "zmin",
+        "inliers": 13150
+      }
+    ],
+    "ceiling": {
+      "height_m": 2.079,
+      "source": "ceiling mask"
+    },
+    "notes": [],
+    "assumptions": [
+      "Only the front of each object is seen; depth (thickness) comes from a class prior.",
+      "Mass, friction and bounciness come from the class table, not from the photo.",
+      "Furniture is axis-aligned with the walls and fixed in place in the physics demo.",
+      "push_estimate is a static rule of thumb (push at mid-height); the simulated pusher replaces it."
+    ],
+    "source": {
+      "image": "image.png",
+      "segmentation": "mask2former",
+      "depth_model": "depth-anything/DA3METRIC-LARGE",
+      "focal": {
+        "f35_mm": 28.06,
+        "source": "known (sample camera)"
+      },
+      "gpu_peak_gb": {
+        "depth": 2.56,
+        "segmentation": 1.38
+      }
+    }
+  }
+}

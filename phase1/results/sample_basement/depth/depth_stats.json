@@ -1,0 +1,14 @@
+{
+  "model": "depth-anything/DA3METRIC-LARGE",
+  "processed_hw": [
+    574,
+    756
+  ],
+  "gpu_peak_gb": 2.56,
+  "depth_m_p5_p50_p95": [
+    2.0820806980133058,
+    3.1818549633026123,
+    5.7916142463684075
+  ],
+  "sky_fraction": 0.0
+}

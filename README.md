@@ -4,7 +4,7 @@
 
 Take one photo, turn it into a 3D digital twin, and run simulations on the twin instead of the real place.
 
-> Status: research prototype. Phase 0 (photo to 3D) works on Kaggle's free GPU. The simulator parts are still being built. See [What works today](#what-works-today) and [Honest limits](#honest-limits).
+> Status: research prototype. Phase 0 (photo to 3D) and a first Phase 1 room twin run on Kaggle's free GPU. The simulator parts are still being built. See [What works today](#what-works-today) and [Honest limits](#honest-limits).
 
 ---
 
@@ -58,7 +58,7 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 | Phase | What | Status |
 |---|---|---|
 | **0. Photo to 3D** | Depth, masks, clean background, splat and `scene.json` from one photo | ✅ Ran end to end on Kaggle T4 (sample bus photo) |
-| **1. Room twin** | Indoor photos: floor, walls, each object with size, guessed mass and material | 🔨 In progress |
+| **1. Room twin** | Indoor photos: floor, walls, each object with size, guessed mass and material | 🔨 First version ran on Kaggle (sample basement + one own photo); shapes still rough |
 | **2. Physics scene** | Load the twin into three.js + Rapier so objects can be pushed, topple and fall (builds on Room Gravity Lab) | Planned |
 | **3. Simulated robot** | A virtual pusher / arm that pokes, pushes or grabs objects in the twin | Planned |
 | **4. Safety map** | Many virtual pushes per object → colour each object by risk | Planned |
@@ -69,9 +69,11 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 ## What works today
 
 - **Phase 0 on Kaggle.** `phase0/phase0_kaggle.ipynb` ran end to end on a Kaggle T4 with the sample bus photo (Mask2Former segmentation, since SAM 3 was not enabled). It found the road, 1 bus and 5 people, estimated a camera height of 1.81 m, and wrote the splats, `scene.json` and a summary sheet. Weak spot: the bus is a large region to paint out, so the background behind it is smeared.
+- **Phase 1 room twin on Kaggle.** `phase1/room_twin_kaggle.ipynb` ran on a Kaggle T4 with a sample basement photo (NYU Depth V2): it found the room size (about 6.0 x 7.1 x 2.1 m), 1 cabinet and 6 objects, and wrote `room_scene.json`, a summary sheet and a 3D viewer (GPU peak about 2.6 GB). It also ran on one photo of a furnished room (4 furniture pieces, 9 objects). Weak spots: it missed the large white wardrobe in the sample, and objects are rough boxes, not exact shapes. Results are in [`phase1/results/`](phase1/results).
+- **SAM 3D meshes notebook (not run yet).** `phase0/sam3d_meshes_kaggle.ipynb` is written to turn each detected object or person into a full 3D mesh with Meta SAM 3D, but it has not been run on a GPU yet.
 - **Room Gravity Lab.** `room-gravity/index.html` is a browser demo of a room with 26 objects where you change gravity, tilt, shake or push and it lists what slid, toppled or fell. `room_to_scene.py` converts depth + masks into the physics scene JSON (tested only on synthetic data so far).
 
-Not tested yet: your own photo through Phase 0, the simple photo-to-3D notebook on a real GPU, SAM 3 (needs approved Hugging Face access), the Colab notebook on a real GPU, and `room_to_scene.py` on a real room photo.
+Not tested yet: an own photo through Phase 0, the SAM 3D notebook, the simple photo-to-3D notebook on a real GPU, SAM 3 (needs approved Hugging Face access), the Colab notebook on a real GPU, and `room_to_scene.py` on a real room photo.
 
 ---
 
@@ -82,6 +84,13 @@ Not tested yet: your own photo through Phase 0, the simple photo-to-3D notebook 
 | `phase0/phase0_kaggle.ipynb` | **Main notebook.** Full Phase 0 pipeline for Kaggle |
 | `phase0/photo_to_3d_simple_kaggle.ipynb` | Simple version: photo → SHARP splat (`photo.ply`) + drag-and-drop `viewer.html`. Also prints GPU memory used |
 | `phase0/phase0_photo_to_3d_spike.ipynb` | Original Colab version of Phase 0 |
+| `phase0/sam3d_meshes_kaggle.ipynb` | SAM 3D Objects / Body: one 3D mesh per detected object or person (not run yet) |
+| `phase0/results/sample_bus/` | Phase 0 evidence from the sample bus photo: `scene.json` and `summary.png` |
+| `phase1/room_twin_kaggle.ipynb` | **Phase 1 notebook.** Room photo → floor, walls, each object as a box with size, guessed mass and material, `room_scene.json` and a 3D viewer |
+| `phase1/room_twin.py`, `phase1/seg_indoor_stage.py` | The room twin and indoor segmentation code used by the notebook |
+| `phase1/synthetic_test_room_scene.json` | Output from a synthetic test room, used to check the code without a GPU |
+| `phase1/results/sample_basement/` | Phase 1 evidence from the sample basement photo: `room_scene.json`, `summary.png`, depth and segmentation previews, `room_twin_viewer.html` |
+| `phase1/results/own_photo_room/` | Phase 1 `room_scene.json` and viewer from one own room photo (photo not included) |
 | `room-gravity/` | Room Gravity Lab (three.js + Rapier, single HTML file) and `room_to_scene.py`. See [`room-gravity/README.md`](room-gravity/README.md) |
 
 ---
@@ -96,7 +105,7 @@ One-time setup: sign up at [kaggle.com](https://www.kaggle.com) and verify your 
 4. **HF_TOKEN (optional, for SAM 3).** Request access at [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3), create a read token, then **Add-ons → Secrets → Add** a secret named `HF_TOKEN` and tick it for this notebook. Without it the notebook uses Mask2Former automatically. Never paste the token into a cell.
 5. **Your photo (optional).** Right panel → **Input → Upload → New Dataset**, drop in your photo, Create. Then in the `# ⚙️ Settings` cell set `SOURCE = "kaggle_input"` (default `"sample"` uses a public street photo). Use the original phone photo if you can: WhatsApp strips the focal length.
 6. **Run All.** The first run spends about 10–15 minutes building the model environments; each model stage after that takes about a minute.
-7. **Results** are in `/kaggle/working/outputs` plus a zip. Download them from the Output panel before the session ends. Open the `.ply` splat in [superspl.at/editor](https://superspl.at/editor) or with the simple notebook's `viewer.html`.
+7. **Results** are in `/kaggle/working/outputs` plus a zip. Download them from the Output panel before the session ends. Open the `.ply` splat in [superspl.at/editor](https://superspl.at/editor) or with the simple notebook's `viewer.html`. The `.ply` splats and zips are not stored in this repo because they are large (about 66 MB each).
 
 Room Gravity Lab needs no GPU: open `room-gravity/index.html` in Chrome or Edge (needs internet for the CDN libraries), or run `python -m http.server` in that folder.
 
