@@ -87,16 +87,18 @@
   <input id="ph" type="range" min="20" max="90" step="5" value="60" />
   <label class="row">Directions per object</label>
   <select id="nd"><option value="4">4 (front, right, back, left)</option><option value="8" selected>8 (every 45°)</option></select>
+  <label class="row">Pushes per side (in a row)</label>
+  <select id="rp"><option value="1">1</option><option value="3" selected>3 (repeated touches add up)</option><option value="5">5</option></select>
   <div class="btns"><button id="run" class="primary">Run push test</button><button id="clear">Clear results</button></div>
   <div id="progress"><div></div></div>
-  <p class="hint" id="runInfo">Each push runs off-screen in its own copy of the room, so pushes don't affect each other. Click a row on the right to replay that object's worst push.</p>
+  <p class="hint" id="runInfo">Each push runs off-screen in its own copy of the room, so pushes don't affect each other. Click a row on the right (or an object) to see its results and replay its worst push. <b>Shift+click</b> an object to have the robot push it once from your side.</p>
 
   <h2>Legend</h2>
   <div class="legend">
     <div><i style="background:var(--safe)"></i><span><b>Safe</b>: slides or stays put from every side</span></div>
     <div><i style="background:var(--tip)"></i><span><b>May tip</b>: ends up knocked over from some side</span></div>
     <div><i style="background:var(--fall)"></i><span><b>May fall</b>: drops off its support, or knocks something else off</span></div>
-    <div><i style="background:var(--roll)"></i><span><b>Rolls away</b>: ends up more than 30 cm away (or a ball still rolling 6 s later)</span></div>
+    <div><i style="background:var(--roll)"></i><span><b>Rolls away</b>: ends up 20 cm further than the robot pushed it (or a ball still rolling 6 s later)</span></div>
     <div><i style="background:var(--heavy)"></i><span><b>Too heavy</b>: needs more than the force limit to move</span></div>
     <div><i style="background:var(--unreach)"></i><span><b>Blocked</b>: no free side to push from, or every push jams it against something</span></div>
   </div>
@@ -127,7 +129,7 @@
     <label class="row">Shake (floor accel.) <b id="shVal"></b></label>
     <input id="sh" type="range" min="0.2" max="6" step="0.2" value="2" />
     <div class="btns"><button id="shake">Shake 3 s</button><button id="quake">Keep shaking</button></div>
-    <p class="hint">The push test uses the gravity set here. Click an object to give it a quick nudge.</p>
+    <p class="hint">The push test uses the gravity set here.</p>
   </details>
 
   <h2>Event log</h2>
@@ -195,7 +197,7 @@ const VERDICT = {
 const STATUS_TINT = { resting: 0x000000, moving: 0x2a2200, slid: 0x2a1500, rolled: 0x2a1500, toppled: 0x33000a, fell: 0x200835 };
 
 // Test thresholds (also written into safety_map.json)
-const TH = { rollAway: 0.3, fallDrop: 0.2, tipDeg: 40, approachGap: 0.05, settleSec: 1.0, holdSec: 0.25, retract: 0.06, afterSec: 2.0,
+const TH = { rollAway: 0.2, fallDrop: 0.2, tipDeg: 40, approachGap: 0.05, settleSec: 1.0, holdSec: 0.25, retract: 0.06, afterSec: 2.0,
              settleMoveH: 0.03, settleMoveV: 0.05, settleTilt: 15 };
 const PARK = { x: 0, y: -20, z: 0 };
 
@@ -237,7 +239,7 @@ document.getElementById('loading').remove();
 
 const DT = 1 / 120;
 const state = { g: 9.81, shakeAmp: 0.02, shakeUntil: 0, quake: false, paused: false, slow: false, colors: true };
-const cfg = { speed: 0.25, depth: 0.10, forceLimit: 25, heightFrac: 0.6, nDirs: 8 };
+const cfg = { speed: 0.25, depth: 0.10, forceLimit: 25, heightFrac: 0.6, nDirs: 8, repeats: 3 };
 let live = null, currentScene = null, results = null, settleInfo = null, selected = -1;
 
 const gravityVec = (g = state.g) => ({ x: 0, y: -g, z: 0 });
@@ -359,9 +361,7 @@ function addObject(S, o) {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(o.yaw || 0), 0));
   const body = S.world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(px, py + halfH + 0.001, pz)
-      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCcdEnabled(true)
-      // Rapier has no rolling resistance, so a ball would roll forever; a little angular damping stands in for it.
-      .setAngularDamping(o.shape === 'sphere' ? 0.6 : 0));
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCcdEnabled(true));
   const collider = S.world.createCollider(colDesc, body);
   const it = { o, body, handle: body.handle, colHandle: collider.handle, mass, friction, halfH, h, shape: o.shape,
                start: new THREE.Vector3(px, py + halfH + 0.001, pz), status: 'resting', worst: 'resting' };
@@ -441,8 +441,9 @@ function direction(k, n) {
 }
 
 // Plan one push of item idx from direction k: returns {blocked:true} or a plan for the probe.
-function planPush(S, idx, k, n, c = cfg) {
-  const it = S.items[idx], dir = direction(k, n);
+function planPush(S, idx, k, n, c = cfg) { return planPushDir(S, idx, direction(k, n), c); }
+function planPushDir(S, idx, dir, c = cfg) {
+  const it = S.items[idx];
   const { p } = poseOf(it);
   const hv = vertExtent(it), hgt = 2 * hv, bottom = p.y - hv;
   const r = THREE.MathUtils.clamp(0.4 * hgt, 0.006, 0.02);
@@ -496,7 +497,7 @@ function stepProbe(S) {
   if (P.phase === 'hold' && (P.phaseT += DT) > TH.holdSec) { P.phase = 'retract'; P.phaseT = 0; P.retractFrom = P.adv; }
   if (P.phase === 'retract') {
     P.adv -= P.speed * DT;
-    if (P.retractFrom - P.adv >= TH.retract) { P.done = true; S.probe.body.setTranslation(PARK, false); S.probe.body.setNextKinematicTranslation(PARK); return; }
+    if (P.retractFrom - P.adv >= TH.retract) { P.done = true; P.doneAt = S.time; S.probe.body.setTranslation(PARK, false); S.probe.body.setNextKinematicTranslation(PARK); return; }
   }
   const q = P.start.clone().addScaledVector(P.dir.push, P.adv);
   S.probe.body.setNextKinematicTranslation({ x: q.x, y: q.y, z: q.z });
@@ -529,12 +530,30 @@ function stepSim(S, A) {
     S.wasShaking = A > 0;
   }
   stepProbe(S);
+  rollingResistance(S);
   if (S.push && !S.push.done) {
     S.queue ??= new RAPIER.EventQueue(true);
     S.world.step(S.queue);
     readProbeForces(S);
   } else S.world.step();
   S.time += DT;
+}
+
+// Rapier has no rolling resistance, so a ball would roll forever. While a ball rolls on a surface (not flying),
+// slow it by a constant c_rr * g, keeping it rolling without slipping. c_rr = 0.015 is a ball on a hard floor.
+const C_RR = 0.015;
+function rollingResistance(S) {
+  for (const it of S.items) {
+    if (it.shape !== 'sphere' || it.body.isSleeping()) continue;
+    const v = it.body.linvel();
+    if (Math.abs(v.y) > 0.05) continue;
+    const sp = Math.hypot(v.x, v.z);
+    if (sp < 1e-4) continue;
+    const ns = Math.max(0, sp - C_RR * Math.abs(S.world.gravity.y) * DT), f = ns / sp, r = it.o.size[0] / 2;
+    it.body.setLinvel({ x: v.x * f, y: v.y, z: v.z * f }, true);
+    const w = it.body.angvel();
+    it.body.setAngvel({ x: v.z * f / r, y: w.y, z: -v.x * f / r }, true);
+  }
 }
 
 // ---------- Phase 2 check: does the reconstructed room stay still on its own? ----------
@@ -567,23 +586,38 @@ function runPush(base, idx, k, n, c = cfg) {
   const world = RAPIER.World.restoreSnapshot(base.snap);
   world.timestep = DT;
   const S = rebind(base, world);
-  const P = planPush(S, idx, k, n, c);
-  const dir = P.dir;
+  const dir = direction(k, n);
+  let P = planPushDir(S, idx, dir, c);
   if (P.blocked) { world.free(); return { from: dir.name, angle_deg: dir.angle, outcome: 'blocked', blocked_by: P.why, knocked: [] }; }
   const it = S.items[idx], b0 = base.baseline[idx];
-  startPush(S, P);
-  let maxTilt = 0, peakSpeed = 0;
-  const maxSteps = Math.round((P.travel / P.speed + TH.holdSec + TH.retract / P.speed + TH.afterSec) / DT);
-  // Watch for TH.afterSec after the push; if the object is still rolling or sliding, keep watching (up to 4 s more).
-  for (let i = 0; i < maxSteps + Math.round(4 / DT); i++) {
-    stepSim(S, 0);
-    const v = it.body.linvel();
-    if (i >= maxSteps && Math.hypot(v.x, v.z) < 0.02) break;
-    peakSpeed = Math.max(peakSpeed, Math.hypot(v.x, v.y, v.z));
-    maxTilt = Math.max(maxTilt, angleDeg(upOf(it.body, _v), b0.up));
-    if (P.done && i % 12 === 0 && S.items.every((x) => x.body.isSleeping() || Math.hypot(...Object.values(x.body.linvel())) < 0.005)) break;
+  let maxTilt = 0, peakSpeed = 0, stalled = false, stalledFirst = false, touchedOther = false, pushesDone = 0;
+  const forces = [];
+  // The same side is pushed `repeats` times in a row (each push starts from where the last one left the object),
+  // because repeated touches add up: an object nudged 10 cm three times has moved 30 cm.
+  for (let rep = 0; rep < (c.repeats || 1); rep++) {
+    if (rep > 0) {
+      if (stalled || b0.p.y - it.body.translation().y > TH.fallDrop) break;
+      P = planPushDir(S, idx, dir, c);
+      if (P.blocked) break;
+    }
+    startPush(S, P);
+    pushesDone++;
+    const maxSteps = Math.round((P.travel / P.speed + TH.holdSec + TH.retract / P.speed + TH.afterSec) / DT);
+    // Watch for TH.afterSec after the push; if the object is still rolling or sliding, keep watching (up to 4 s more).
+    for (let i = 0; i < maxSteps + Math.round(4 / DT); i++) {
+      stepSim(S, 0);
+      const v = it.body.linvel();
+      if (i >= maxSteps && Math.hypot(v.x, v.z) < 0.02) break;
+      peakSpeed = Math.max(peakSpeed, Math.hypot(v.x, v.y, v.z));
+      maxTilt = Math.max(maxTilt, angleDeg(upOf(it.body, _v), b0.up));
+      if (P.done && i % 12 === 0 && S.items.every((x) => x.body.isSleeping() || Math.hypot(...Object.values(x.body.linvel())) < 0.005)) break;
+    }
+    forces.push(...P.forces.slice(rep === 0 ? 0 : 1));
+    touchedOther ||= P.touchedOther;
+    // A stall on the first push means the robot couldn't move it; a stall on a later push just means the
+    // object has now been pushed up against something, so the robot stops repeating.
+    if (P.stalled) { stalled = true; if (rep === 0) stalledFirst = true; }
   }
-  const forces = P.forces, touchedOther = P.touchedOther;
   const vEnd = it.body.linvel(), endSpeed = Math.hypot(vEnd.x, vEnd.y, vEnd.z);
   const { p, up } = poseOf(it);
   const slide = Math.hypot(p.x - b0.p.x, p.z - b0.p.z), drop = b0.p.y - p.y, finalTilt = angleDeg(up, b0.up);
@@ -602,7 +636,8 @@ function runPush(base, idx, k, n, c = cfg) {
   // A stalled robot is "too heavy" when sliding this object alone would take a good share of the force limit;
   // otherwise the object was pushed into a wall, furniture or a row of other objects ("jammed").
   const slideForce = it.friction * it.mass * Math.abs(S.world.gravity.y);
-  const rolledAway = slide > TH.rollAway || (it.shape === 'sphere' && endSpeed > 0.05);
+  // "Away" = clearly further than the robot itself moved it (push depth x pushes) plus TH.rollAway.
+  const rolledAway = slide > c.depth * pushesDone + TH.rollAway || (it.shape === 'sphere' && endSpeed > 0.05);
   let outcome;
   if (!touched && !knocked.length && slide < 0.005) outcome = touchedOther ? 'hit other first' : 'missed';
   else if (fell) outcome = 'fell';
@@ -610,14 +645,14 @@ function runPush(base, idx, k, n, c = cfg) {
   else if (tipped) outcome = 'tipped';
   else if (knocked.length) outcome = 'tipped other';
   else if (rolledAway) outcome = it.shape === 'sphere' ? 'rolled away' : 'slid away';
-  else if (P.stalled) outcome = slideForce >= 0.5 * c.forceLimit ? 'stall' : 'jammed';
+  else if (stalledFirst) outcome = slideForce >= 0.5 * c.forceLimit ? 'stall' : 'jammed';
   else if (slide > 0.01 || (it.shape === 'sphere' && slide > 0.005)) outcome = it.shape === 'sphere' ? 'rolled' : 'slid';
   else outcome = 'held';
   S.queue?.free(); world.free();
   return {
     from: dir.name, angle_deg: dir.angle, outcome,
     push_force_N: +force.toFixed(1), slide_m: +slide.toFixed(3), max_tilt_deg: +maxTilt.toFixed(1), final_tilt_deg: +finalTilt.toFixed(1),
-    drop_m: +Math.max(0, drop).toFixed(3), end_speed_mps: +endSpeed.toFixed(2), robot_stopped: P.stalled, peak_speed_mps: +peakSpeed.toFixed(2), impact_J: +(0.5 * it.mass * peakSpeed ** 2).toFixed(2),
+    drop_m: +Math.max(0, drop).toFixed(3), end_speed_mps: +endSpeed.toFixed(2), robot_stopped: stalled, pushes: pushesDone, peak_speed_mps: +peakSpeed.toFixed(2), impact_J: +(0.5 * it.mass * peakSpeed ** 2).toFixed(2),
     knocked,
   };
 }
@@ -799,6 +834,7 @@ function replay(i, dirName) {
   const P = planPush(live, i, k, n, cfg);
   if (P.blocked) { logLine(`${live.items[i].o.label}: side "${dirName}" is blocked by a ${P.why}`); return; }
   startPush(live, P);
+  Object.assign(live, { replayLeft: (results?.[i].directions.find((d) => d.from === dirName)?.pushes ?? 1) - 1, replayIdx: i, replayK: k, replayN: n });
   live.probe.mesh.visible = true;
   const p = live.items[i].body.translation();
   controls.target.set(p.x, p.y, p.z);
@@ -841,6 +877,7 @@ $('dp').addEventListener('input', (e) => { cfg.depth = +e.target.value / 100; sl
 $('fl').addEventListener('input', (e) => { cfg.forceLimit = +e.target.value; sliderLabels(); });
 $('ph').addEventListener('input', (e) => { cfg.heightFrac = +e.target.value / 100; sliderLabels(); });
 $('nd').addEventListener('change', (e) => { cfg.nDirs = +e.target.value; });
+$('rp').addEventListener('change', (e) => { cfg.repeats = +e.target.value; });
 
 let lastRun = null;
 $('run').addEventListener('click', async () => {
@@ -849,7 +886,8 @@ $('run').addEventListener('click', async () => {
   const r = await runAll(currentScene, cfg, (f) => { bar.style.width = (f * 100).toFixed(0) + '%'; });
   results = r.results;
   lastRun = { cfg: { ...cfg }, g: state.g, seconds: r.seconds, at: new Date().toISOString() };
-  $('runInfo').textContent = `Ran ${results.length * cfg.nDirs} pushes in ${r.seconds.toFixed(1)} s. Click a row on the right to replay that object's worst push.`;
+  const nPush = results.reduce((a, x) => a + x.directions.reduce((b, d) => b + (d.pushes || 0), 0), 0);
+  $('runInfo').innerHTML = `Ran ${nPush} pushes in ${r.seconds.toFixed(1)} s. Click a row on the right (or an object) to see its results and replay its worst push. <b>Shift+click</b> an object to have the robot push it once from your side.`;
   buildWorld(currentScene);
   renderTable();
   $('run').disabled = false;
@@ -874,11 +912,11 @@ function safetyMap() {
     gravity_mps2: lastRun.g,
     pusher: { tool: 'kinematic ball fingertip (radius 6-20 mm, scaled to object height) on a horizontal arm that needs 35 cm of free space', speed_mps: lastRun.cfg.speed, push_depth_m: lastRun.cfg.depth,
               force_limit_N: lastRun.cfg.forceLimit, push_height_frac: lastRun.cfg.heightFrac, directions: lastRun.cfg.nDirs,
-              approach_gap_m: TH.approachGap, hold_s: TH.holdSec, observe_after_s: TH.afterSec,
+              pushes_per_side: lastRun.cfg.repeats, approach_gap_m: TH.approachGap, hold_s: TH.holdSec, observe_after_s: TH.afterSec,
               direction_frame: 'front = +z (camera side), right = +x, back = -z (back wall)' },
     thresholds: { fall_if_drop_m: TH.fallDrop, tip_if_tilt_deg: TH.tipDeg, too_heavy_if_median_push_force_over_N: lastRun.cfg.forceLimit,
                   robot_stops_if_force_over_N_for_3_steps: lastRun.cfg.forceLimit, too_heavy_vs_jammed: 'too heavy if friction x mass x g >= 0.5 x force limit',
-                  rolls_away_if_moved_m: TH.rollAway, or_ball_still_rolling_after_s: TH.afterSec + 4 },
+                  rolls_away_if_moved_more_than: `push depth x pushes + ${TH.rollAway} m`, or_ball_still_rolling_after_s: TH.afterSec + 4 },
     settle_check: settleInfo,
     summary: sum,
     legend: Object.fromEntries(Object.entries(VERDICT).map(([k, v]) => [k, { name: v.name, color: '#' + v.color.toString(16).padStart(6, '0') }])),
@@ -896,9 +934,9 @@ function reportMd() {
   L.push(`**Phase 2 check:** ${s.at_rest}/${s.objects} objects stay at rest for ${s.seconds} s with no push` + (s.moved.length ? ` (moved on their own: ${s.moved.map((x) => x.label).join(', ')}).` : '.'), '');
   L.push(`## Virtual pusher`, '',
     `- Tool: ${m.pusher.tool}`,
-    `- ${m.pusher.directions} directions per object, ${m.pusher.speed_mps} m/s, ${m.pusher.push_depth_m * 100} cm past first touch, at ${Math.round(m.pusher.push_height_frac * 100)}% of object height`,
+    `- ${m.pusher.directions} directions per object, ${m.pusher.pushes_per_side} push(es) in a row per side, ${m.pusher.speed_mps} m/s, ${m.pusher.push_depth_m * 100} cm past first touch, at ${Math.round(m.pusher.push_height_frac * 100)}% of object height`,
     `- Force limit ${m.pusher.force_limit_N} N: the fingertip stops when the push force stays above it ("too heavy" if sliding the object alone needs at least half the limit, otherwise "jammed" against something)`,
-    `- Gravity ${m.gravity_mps2} m/s². Fell = dropped more than ${m.thresholds.fall_if_drop_m} m; tipped = ends tilted more than ${m.thresholds.tip_if_tilt_deg}°`,
+    `- Gravity ${m.gravity_mps2} m/s². Rolls away = ends more than ${TH.rollAway * 100} cm further than the robot pushed it. Fell = dropped more than ${m.thresholds.fall_if_drop_m} m; tipped = ends tilted more than ${m.thresholds.tip_if_tilt_deg}°`,
     `- Directions: ${m.pusher.direction_frame}`, '');
   L.push(`## Objects`, '', `| Object | Mass | Verdict | Why | Safest side | Median push force |`, `|---|---|---|---|---|---|`);
   const order = ['fall', 'tip', 'roll', 'heavy', 'unreach', 'safe'];
@@ -947,7 +985,8 @@ async function loadFile(f) {
 BUILTIN.forEach((b, i) => { const o = document.createElement('option'); o.value = 'file:' + i; o.textContent = b.title; $('sceneSel').appendChild(o); });
 $('sceneSel').addEventListener('change', (e) => { const b = BUILTIN[+e.target.value.split(':')[1]]; loadScene(b.scene, b.title); });
 
-// Click an object to nudge it (same speed kick for every object).
+// Click an object to select it. Shift+click: the robot pushes it once from the camera's side
+// (same fingertip, speed, depth and force limit as the test), so repeated Shift+clicks = repeated robot touches.
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let downAt = null;
 renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
@@ -959,10 +998,22 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!hit) return;
   const it = hit.object.userData.item;
   const idx = live.items.indexOf(it);
-  const dir = ray.ray.direction.clone(); dir.y = Math.max(dir.y, 0); dir.normalize();
-  const J = dir.multiplyScalar(1.2 * it.mass);
-  it.body.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, hit.point, true);
-  if (results && idx >= 0) selectObject(idx, false);
+  if (!e.shiftKey) {
+    if (results) selectObject(idx, false);
+    else logLine(`${it.o.label} selected (Shift+click to push it, or run the push test)`);
+    return;
+  }
+  if (live.push && !live.push.done) return;
+  const push = ray.ray.direction.clone(); push.y = 0;
+  if (push.lengthSq() < 1e-6) return;
+  push.normalize();
+  const from = push.clone().negate();
+  const dir = { name: 'camera side', angle: THREE.MathUtils.radToDeg(Math.atan2(from.x, from.z)), from, push };
+  const P = planPushDir(live, idx, dir, cfg);
+  if (P.blocked) { logLine(`${it.o.label}: can't push from this side (${P.why})`); return; }
+  live.replayLeft = 0;
+  startPush(live, P);
+  logLine(`Robot push: ${it.o.label} from the camera side, ${cfg.speed} m/s, ${(cfg.depth * 100).toFixed(0)} cm, limit ${cfg.forceLimit} N`);
 });
 
 // ---------- Live status (for shake / nudge / replay) ----------
@@ -993,6 +1044,12 @@ function frame(now) {
     const tr = it.body.translation(), r = it.body.rotation();
     it.mesh.position.set(tr.x, tr.y, tr.z); it.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
+  // Replays repeat the push like the test did, 1.5 s apart.
+  if (live.replayLeft > 0 && live.push?.done && live.time - live.push.doneAt > 1.5) {
+    live.replayLeft--;
+    const P = planPush(live, live.replayIdx, live.replayK, live.replayN, cfg);
+    if (P.blocked) live.replayLeft = 0; else startPush(live, P);
+  }
   const pm = live.probe.mesh;
   if (pm) {
     if (live.push && !live.push.done) { const t = live.probe.body.translation(); pm.position.set(t.x, t.y, t.z); pm.rotation.y = THREE.MathUtils.degToRad(live.push.dir.angle); pm.visible = true; }
@@ -1019,7 +1076,7 @@ $('sceneSel').value = 'file:0';
 loadScene(BUILTIN[0].scene, BUILTIN[0].title);
 window.__lab = { cfg, state, TH, runAll, settleCheck, safetyMap, reportMd, loadScene, selectObject, replay,
                  get results() { return results; }, set results(v) { results = v; applyColors(); renderTable(); },
-                 get live() { return live; }, get scene() { return currentScene; }, BUILTIN };
+                 get live() { return live; }, get scene() { return currentScene; }, BUILTIN, camera };
 requestAnimationFrame(frame);
 </script>
 </body>

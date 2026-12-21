@@ -12,7 +12,7 @@ table (Phase 4). No robot hardware is needed.
 | green | **Safe** | slides or stays put from every side it can be pushed from |
 | orange | **May tip** | ends up knocked over from at least one side |
 | red | **May fall** | drops off its support (more than 20 cm), or knocks another object off |
-| purple | **Rolls away** | ends up more than 30 cm away, or a ball is still rolling 6 s later |
+| purple | **Rolls away** | ends up more than 20 cm further than the robot pushed it, or a ball is still rolling 6 s later |
 | blue | **Too heavy** | needs more than the robot's force limit to move from every side |
 | grey | **Blocked** | no free side to push from, or every push jams it against a wall or furniture |
 
@@ -43,11 +43,20 @@ For each object and each side (front = camera side +z, right = +x, back = back w
 3. Move the fingertip at a fixed speed (default 0.25 m/s) until it is 10 cm past the point where it first
    touches, hold 0.25 s, back off, then watch for 2 s (up to 6 s if the object is still rolling or sliding).
    Like a force-limited robot, the fingertip **stops** if the push force stays above the force limit.
+   Each side is pushed **3 times in a row** by default (setting: *Pushes per side*), each push starting from
+   where the last one left the object, because repeated touches add up.
 4. Record slide distance, largest tilt, drop, peak speed, impact energy (½mv²), the push force measured
    by Rapier, and any other object that fell or tipped.
 5. When the robot stops, the side counts as **too heavy** if sliding that object alone needs at least half
    the force limit (friction × mass × g), otherwise as **jammed** (it was pushed into a wall, furniture or
-   other objects). Balls get a little rolling resistance (angular damping), since Rapier has none.
+   other objects). A stall on a later push only stops the repeats.
+6. Balls get rolling resistance (constant slow-down of c_rr × g with c_rr = 0.015, a ball on a hard floor),
+   since Rapier has none. Check: a 430 g football on an open floor, pushed once (10 cm at 0.25 m/s), rolls
+   0.30 m in total and stops; with 3 pushes it ends 0.91 m away. Both are rated **Rolls away**.
+
+**Clicking:** click an object (or its row) to see its results and replay its worst side, with the same
+number of pushes as the test. **Shift+click** an object to have the robot push it once from your side
+(same speed, depth and force limit), so repeated Shift+clicks are repeated robot touches.
 
 Sliders change speed, push depth, force limit, push height and 4/8 directions. The gravity slider
 (under *Gravity & shake*) also applies to the push test.
@@ -58,10 +67,10 @@ Headless Chromium + Playwright with the real page (three.js 0.187, Rapier 0.21),
 
 | Scene | Phase 2 check | Push test (8 sides) | Result |
 |---|---|---|---|
-| Sample living room (hand-built, 26 objects) | 26/26 at rest | 208 pushes, ~8 s | 11 safe, 3 may tip, 10 may fall, 1 too heavy, 1 blocked |
-| Phase 1 twin, NYU basement sample (6 objects) | 6/6 at rest | 48 pushes, ~2 s | 2 safe, 3 may tip, 1 too heavy |
-| Phase 1 synthetic test room (3 objects) | 3/3 at rest | 24 pushes, <1 s | 1 safe, 1 may fall, 1 too heavy |
-| Own photo twin (from `phase1/results/own_photo_room`) | 8/9 at rest, bottle 2 moves by itself | 72 pushes, ~2 s | 3 safe, 3 may tip, 2 may fall, 1 too heavy |
+| Sample living room (hand-built, 26 objects) | 26/26 at rest | ~520 pushes (3 per side), ~12 s | 5 safe, 3 may tip, 16 may fall, 1 too heavy, 1 blocked |
+| Phase 1 twin, NYU basement sample (6 objects) | 6/6 at rest | ~130 pushes, ~2 s | 2 safe, 3 may tip, 1 too heavy |
+| Phase 1 synthetic test room (3 objects) | 3/3 at rest | ~60 pushes, ~1 s | 2 may fall (book and bottle), 1 too heavy |
+| Own photo twin (from `phase1/results/own_photo_room`) | 8/9 at rest, bottle 2 moves by itself | ~190 pushes, ~2 s | 3 safe, 3 may tip, 2 may fall, 1 too heavy |
 
 Spot checks that match intuition: the mug at the table edge falls only when pushed towards the edge;
 pushing the bottom of the block tower knocks the top blocks off; the 4.8 kg moving box with another box on
@@ -76,8 +85,9 @@ WebGL); against a real robot.
 - Shapes are boxes, cylinders and spheres from one photo; the hidden back of each object is guessed.
 - Mass and friction come from a class table, not the photo, so "too heavy" depends on those guesses.
 - The fingertip is position-controlled with a force cut-off; a real robot's force control is smoother.
-- The football on the bookshelf is rated safe: from the sides the robot can reach, it either rolls
-  about 20 cm along the shelf or is pushed into the back panel (robot stops). Clicking an object is a
-  separate, much harder kick (1.2 m/s) and can knock it off the shelf.
+- The football on the bookshelf is rated safe: from the sides the robot can reach, it rolls 22–26 cm along
+  the shelf (3 pushes) or is pushed into the back panel (robot stops). On an open floor it would be
+  **Rolls away**. Earlier versions kicked objects at 1.2 m/s on a plain click, which is why it ended up on
+  the floor; a click no longer moves anything.
 - Only the fingertip touches things in the physics; the arm is only checked for free space.
 - Furniture is fixed in place, so a robot pushing a table or shelf isn't covered.
