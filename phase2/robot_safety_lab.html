@@ -91,7 +91,7 @@
   <select id="rp"><option value="1">1</option><option value="3" selected>3 (repeated touches add up)</option><option value="5">5</option></select>
   <div class="btns"><button id="run" class="primary">Run push test</button><button id="clear">Clear results</button></div>
   <div id="progress"><div></div></div>
-  <p class="hint" id="runInfo">Each push runs off-screen in its own copy of the room, so pushes don't affect each other. Click a row on the right (or an object) to see its results and replay its worst push. <b>Shift+click</b> an object to have the robot push it once from your side.</p>
+  <p class="hint" id="runInfo">The test runs off-screen (each push in its own copy of the room), so nothing moves here while it runs. Afterwards <b>click a row</b> on the right to watch that object's worst push. <b>Click an object</b> any time to have the robot push it once from your side.</p>
 
   <h2>Legend</h2>
   <div class="legend">
@@ -887,7 +887,7 @@ $('run').addEventListener('click', async () => {
   results = r.results;
   lastRun = { cfg: { ...cfg }, g: state.g, seconds: r.seconds, at: new Date().toISOString() };
   const nPush = results.reduce((a, x) => a + x.directions.reduce((b, d) => b + (d.pushes || 0), 0), 0);
-  $('runInfo').innerHTML = `Ran ${nPush} pushes in ${r.seconds.toFixed(1)} s. Click a row on the right (or an object) to see its results and replay its worst push. <b>Shift+click</b> an object to have the robot push it once from your side.`;
+  $('runInfo').innerHTML = `Ran ${nPush} pushes in ${r.seconds.toFixed(1)} s. The test runs off-screen, so nothing moves here: <b>click a row</b> on the right to watch that object's worst push, or <b>click an object</b> to have the robot push it once from your side.`;
   buildWorld(currentScene);
   renderTable();
   $('run').disabled = false;
@@ -985,8 +985,8 @@ async function loadFile(f) {
 BUILTIN.forEach((b, i) => { const o = document.createElement('option'); o.value = 'file:' + i; o.textContent = b.title; $('sceneSel').appendChild(o); });
 $('sceneSel').addEventListener('change', (e) => { const b = BUILTIN[+e.target.value.split(':')[1]]; loadScene(b.scene, b.title); });
 
-// Click an object to select it. Shift+click: the robot pushes it once from the camera's side
-// (same fingertip, speed, depth and force limit as the test), so repeated Shift+clicks = repeated robot touches.
+// Click an object: the robot pushes it once from the camera's side (same fingertip, speed, depth and force
+// limit as the test), so repeated clicks = repeated robot touches. Its results (if any) are shown too.
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let downAt = null;
 renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
@@ -998,12 +998,8 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!hit) return;
   const it = hit.object.userData.item;
   const idx = live.items.indexOf(it);
-  if (!e.shiftKey) {
-    if (results) selectObject(idx, false);
-    else logLine(`${it.o.label} selected (Shift+click to push it, or run the push test)`);
-    return;
-  }
-  if (live.push && !live.push.done) return;
+  if (results) selectObject(idx, false);
+  if (live.push && !live.push.done) { logLine('Robot is still pushing; click again when it has finished'); return; }
   const push = ray.ray.direction.clone(); push.y = 0;
   if (push.lengthSq() < 1e-6) return;
   push.normalize();

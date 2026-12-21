@@ -54,9 +54,11 @@ For each object and each side (front = camera side +z, right = +x, back = back w
    since Rapier has none. Check: a 430 g football on an open floor, pushed once (10 cm at 0.25 m/s), rolls
    0.30 m in total and stops; with 3 pushes it ends 0.91 m away. Both are rated **Rolls away**.
 
-**Clicking:** click an object (or its row) to see its results and replay its worst side, with the same
-number of pushes as the test. **Shift+click** an object to have the robot push it once from your side
-(same speed, depth and force limit), so repeated Shift+clicks are repeated robot touches.
+**Watching it move:** the push test runs off-screen, so nothing moves in the 3D view while it runs.
+Afterwards, **click a row** on the right to watch that object's worst side replayed (same number of pushes
+as the test). **Click an object** in the 3D view to have the robot push it once from your side (same speed,
+depth and force limit), so repeated clicks are repeated robot touches. Colours are verdicts: red means
+"may fall", not "the robot"; the robot fingertip is the small orange ball on a grey arm.
 
 Sliders change speed, push depth, force limit, push height and 4/8 directions. The gravity slider
 (under *Gravity & shake*) also applies to the push test.
@@ -88,6 +90,6 @@ WebGL); against a real robot.
 - The football on the bookshelf is rated safe: from the sides the robot can reach, it rolls 22–26 cm along
   the shelf (3 pushes) or is pushed into the back panel (robot stops). On an open floor it would be
   **Rolls away**. Earlier versions kicked objects at 1.2 m/s on a plain click, which is why it ended up on
-  the floor; a click no longer moves anything.
+  the floor; a click is now one force-limited robot push.
 - Only the fingertip touches things in the physics; the arm is only checked for free space.
 - Furniture is fixed in place, so a robot pushing a table or shelf isn't covered.
