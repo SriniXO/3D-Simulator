@@ -209,6 +209,22 @@ for f in cands:
     m = f["mask"]
     if m.sum() < min_px:
         continue
+    # a bigger mask that swallows an object we already have (the whole wardrobe vs. its upper doors):
+    # same thing, so grow that object instead of adding a second one
+    same = None
+    for o in objects:
+        if o["class"] == f["class"] or {o["class"], f["class"]} <= BIG_FURNITURE:
+            om = instance == o["id"]
+            if (om & m).sum() >= 0.8 * om.sum():
+                same = o
+                break
+    if same is not None:
+        grow = m & (instance == 0)
+        instance[grow] = same["id"]
+        ys, xs = np.nonzero(instance == same["id"])
+        same.update(pixels=int(len(xs)), bbox_xyxy=[int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())])
+        same["merged"] = same.get("merged", 0) + 1
+        continue
     free = m & (instance == 0)
     if free.sum() < 0.5 * m.sum():       # mostly covered by an object we already have
         continue

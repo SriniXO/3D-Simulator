@@ -5,6 +5,8 @@
   - a doorway to a second room with a cabinet and a bottle in it      -> left out, room ends at the wall
   - three bottles close together on a cabinet, a plate and a cup on a table -> on top, no overlaps
   - a sofa and a cushion on it
+  - a TV on the back wall above a desk                                  -> fixed on the wall, not on the desk
+  - one cabinet split into two masks (upper doors + the rest)           -> merged into one box
 """
 import json, math, sys
 from pathlib import Path
@@ -32,6 +34,7 @@ OBJECTS = [
     ("cup 1", "cup", 0.95, 1.04, 0.75, 0.85, -2.9, -2.81, None),
     ("sofa 1", "sofa", -1.7, -0.6, 0.0, 0.8, -3.3, -2.7, [(-1.7, -0.6, 0.0, 0.45, -3.3, -2.7), (-1.7, -0.6, 0.45, 0.8, -3.3, -3.12)]),
     ("cushion 1", "soft", -1.25, -0.95, 0.45, 0.75, -3.12, -2.97, None),
+    ("monitor 1", "monitor", -0.6, 0.3, 1.3, 1.8, -4.0, -3.94, None),
     # second room, seen through the doorway in the back wall
     ("cabinet 2", "cabinet", 0.7, 1.3, 0.0, 0.9, -6.5, -6.1, None),
     ("bottle 4", "bottle", 0.95, 1.03, 0.9, 1.15, -6.35, -6.27, None),
@@ -82,6 +85,11 @@ def render():
             own = m & (front <= t + 1e-6) | (inst == k)
             gap = own & (inst != k) & (inst == 0)
             inst[gap] = k; sem[gap] = 0
+    # the segmentation finds cabinet 1's upper part as a separate "cabinet" (as SAM 3 did on a real photo)
+    k = [n for n, *_r in OBJECTS].index("cabinet 1") + 1
+    rows = np.nonzero((inst == k).any(axis=1))[0]
+    upper = (inst == k) & (np.arange(H)[:, None] < rows.min() + (rows.max() - rows.min()) // 3)
+    inst[upper] = len(OBJECTS) + 1
     return (t * 1.0).astype(np.float32), sem, inst     # z-depth = t (ray z component is -1)
 
 
@@ -89,11 +97,13 @@ def main():
     depth, sem, inst = render()
     objs = [{"id": k, "class": c, "label": n, "score": 0.9} for k, (n, c, *_r) in enumerate(OBJECTS, start=1)
             if (inst == k).sum() > 0]
+    objs.append({"id": len(OBJECTS) + 1, "class": "cabinet", "label": "cabinet 1 doors", "score": 0.8})
     depth = depth + np.random.default_rng(2).normal(0, 0.004, depth.shape).astype(np.float32) * depth
     cam = {"width": W, "height": H, "f_px": F, "cx": W / 2, "cy": H / 2}
     s = rt.build_room_twin(depth, cam, sem, inst, objs, name="Synthetic shapes test")
     by = {it["label"]: it for it in s["furniture"] + s["objects"]}
     checks = []
+    CAB1 = ("cabinet 1", "cabinet 1 doors")     # after the merge one of the two names is kept
 
     def check(name, ok, info=""):
         checks.append(ok); print(("PASS" if ok else "FAIL") + f": {name} {info}")
@@ -108,13 +118,18 @@ def main():
     check("room width about 4 m", 3.6 <= s["room"]["width"] <= 4.4, s["room"])
     for b in ("bottle 1", "bottle 2", "bottle 3"):
         o = by.get(b)
-        check(f"{b} stands on cabinet 1", o is not None and o["support"] == "cabinet 1" and
+        check(f"{b} stands on cabinet 1", o is not None and o["support"] in CAB1 and
               abs(o["position"][1] - 0.9) < 0.05, o and (o["support"], o["position"]))
     for b in ("plate 1", "cup 1"):
         o = by.get(b)
         check(f"{b} stands on the table", o is not None and o["support"] == "table 1", o and (o["support"], o["position"]))
     o = by.get("cushion 1")
     check("cushion is on the sofa, not on the floor", o is not None and o["support"] == "sofa 1", o and o["support"])
+    tv = by.get("monitor 1")
+    check("TV fixed on the wall at its height", tv is not None and tv.get("mounted") == "wall" and
+          abs(tv["position"][1] - 1.3) < 0.1, tv and (tv.get("mounted"), tv["position"]))
+    check("cabinet 1 found once (its two masks merged)", len([k for k in by if k in CAB1]) == 1,
+          [k for k in by if k.startswith("cabinet")])
     check("no overlaps left", s["twin"]["validation"]["ok"], s["twin"]["validation"])
     if len(sys.argv) > 1:
         Path(sys.argv[1]).write_text(json.dumps(s, indent=1))

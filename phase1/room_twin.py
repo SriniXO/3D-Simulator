@@ -502,7 +502,86 @@ def _clamp_into(o, sup, margin=0.01):
     o["position"][0], o["position"][2] = float(new[0]), float(new[1])
 
 
-def place_on_supports(dyn, furniture, notes, log):
+WALL_MOUNTABLE = {"monitor", "clock", "fan"}      # TVs, clocks and wall fans often hang on the wall
+
+
+def wall_gap(o, walls):
+    """Distance (m) from an item's footprint to the nearest wall plane, and that wall."""
+    a0, a1 = item_xz_bounds(o)
+    best = (np.inf, None)
+    for w_ in walls:
+        k = 0 if w_["axis"] == "x" else 1
+        g = min(abs(a0[k] - w_["at"]), abs(a1[k] - w_["at"]))
+        if a0[k] < w_["at"] < a1[k]:
+            g = 0.0
+        if g < best[0]:
+            best = (g, w_)
+    return best
+
+
+def h_of(it):
+    return it["size"][1] if "kind" in it else obj_dims(it)[1]
+
+
+def merge_duplicates(furniture, dyn, notes, log):
+    """One real thing found twice (e.g. a wardrobe's upper doors and the whole wardrobe as two
+    'cabinet' masks): if most of the smaller box lies inside a bigger one of a similar class, merge
+    them into one box (the union)."""
+    group = {"cabinet": "case", "wardrobe": "case", "shelf": "case", "tall furniture": "case",
+             "refrigerator": "case"}
+
+    def vol_inside(a, b):
+        """Fraction of a's box volume inside b's box (axis-aligned)."""
+        a0, a1 = item_xz_bounds(a); b0, b1 = item_xz_bounds(b)
+        ya = (a["position"][1], a["position"][1] + h_of(a))
+        yb = (b["position"][1], b["position"][1] + h_of(b))
+        ov = np.clip(np.minimum(a1, b1) - np.maximum(a0, b0), 0, None)
+        oy = max(0.0, min(ya[1], yb[1]) - max(ya[0], yb[0]))
+        va = float(np.prod(a1 - a0)) * (ya[1] - ya[0])
+        return float(ov[0] * ov[1] * oy) / max(va, 1e-9)
+
+    for lst in (furniture, dyn):
+        changed = True
+        while changed:
+            changed = False
+            for a in list(lst):
+                for b in list(lst):
+                    if a is b or a not in lst or b not in lst:
+                        continue
+                    ca, cb = a["class"], b["class"]
+                    if ca != cb and not (group.get(ca) and group.get(ca) == group.get(cb)):
+                        continue
+                    if "kind" in a and (a.get("kind") == "table" or b.get("kind") == "table") and ca != cb:
+                        continue
+                    va = np.prod(item_xz_bounds(a)[1] - item_xz_bounds(a)[0]) * h_of(a)
+                    vb = np.prod(item_xz_bounds(b)[1] - item_xz_bounds(b)[0]) * h_of(b)
+                    small, big = (a, b) if va <= vb else (b, a)
+                    if vol_inside(small, big) < 0.5 and inside_frac(obb(small), obb(big)) < 0.8:
+                        continue
+                    if inside_frac(obb(small), obb(big)) < 0.5:
+                        continue
+                    # keep the name of the main mask (more pixels); the box becomes the union
+                    if int(small.get("pixels", 0)) > int(big.get("pixels", 0)):
+                        small, big = big, small
+                    # union box (room-aligned)
+                    s0, s1 = item_xz_bounds(small); b0, b1 = item_xz_bounds(big)
+                    lo, hi = np.minimum(s0, b0), np.maximum(s1, b1)
+                    y0 = min(small["position"][1], big["position"][1])
+                    hs, hb = h_of(small), h_of(big)
+                    y1 = max(small["position"][1] + hs, big["position"][1] + hb)
+                    big["position"] = [float((lo[0] + hi[0]) / 2), float(y0), float((lo[1] + hi[1]) / 2)]
+                    if "kind" in big or big.get("shape") == "box":
+                        big["size"] = [float(hi[0] - lo[0]), float(y1 - y0), float(hi[1] - lo[1])]
+                        big["yaw"] = 0
+                    big["pixels"] = int(big.get("pixels", 0)) + int(small.get("pixels", 0))
+                    big["merged_from"] = big.get("merged_from", []) + [small["label"]]
+                    lst.remove(small)
+                    log(f"{small['label']} is part of {big['label']}: merged into one box")
+                    notes.append(f"{small['label']} and {big['label']} were the same piece; merged.")
+                    changed = True
+
+
+def place_on_supports(dyn, furniture, notes, log, walls=()):
     """Snap every object onto the highest surface under it (floor, furniture top, shelf board, another object).
 
     The measured bottom of a small object is noisy (a bottle on a cabinet can come out a few cm inside the
@@ -510,7 +589,9 @@ def place_on_supports(dyn, furniture, notes, log):
     it is under at least 30% of the object's footprint (or within 5 cm of its centre) and no more than
     max(12 cm, 60% of the object's height) above the measured bottom. An object seen clearly above the floor
     with nothing found under it goes onto the nearest surface at that height within 30 cm, or else gets an
-    'unseen support' box so it does not drop to the floor in the physics demo."""
+    'unseen support' box so it does not drop to the floor in the physics demo.
+    A TV / clock / fan high up next to a wall, with nothing right under it, is wall-mounted: it becomes a
+    fixed item at its measured height, touching the wall. Returns the number of unseen supports added."""
     dyn.sort(key=lambda o: o["position"][1])
     placed, n_hidden = [], 0
     by_label = {f["label"]: f for f in furniture}
@@ -526,19 +607,35 @@ def place_on_supports(dyn, furniture, notes, log):
                 out.append((p["position"][1] + obj_dims(p)[1], p, p["label"]))
         return out
 
+    mounted = []
     for o in dyn:
         x, y, z = o["position"]
         h = obj_dims(o)[1]
         A = obb(o)
         best = (0.0, None, "floor")
         tol_up = max(0.12, 0.6 * h)
+        mountable = o.get("class") in WALL_MOUNTABLE and y > 0.6 and not o.get("_bottom_unseen")
         for t, s, lab in surfaces():
-            if t <= best[0] or t > y + tol_up or t < y - 0.3:
+            if t <= best[0] or t > y + tol_up or t < y - (0.05 if mountable else 0.3):
                 continue
             B = obb(s)
             near = np.linalg.norm(A["c"] - B["c"]) < 0.05 or inside_frac(A, B) >= 0.3
             if near:
                 best = (t, s, lab)
+        if best[1] is None and y > 0.25 and not o.get("_bottom_unseen"):
+            g, wall = wall_gap(o, walls)
+            if wall is not None and g < (0.35 if mountable else 0.15) and (mountable or y > 1.0):
+                # hangs on the wall: snap its back against the wall, keep its height
+                k = 0 if wall["axis"] == "x" else 2
+                a0, a1 = item_xz_bounds(o)
+                lo_, hi_ = (a0[0], a1[0]) if k == 0 else (a0[1], a1[1])
+                o["position"][k] += (wall["at"] + 0.005 - lo_) if wall["at"] <= (lo_ + hi_) / 2 else \
+                    (wall["at"] - 0.005 - hi_)
+                o["support"] = "wall"
+                mounted.append(o)
+                log(f"{o['label']} hangs on the wall at {y:.2f} m: fixed in place")
+                notes.append(f"{o['label']}: on the wall at {y:.2f} m (fixed, not a loose object).")
+                continue
         if best[1] is None and y > 0.25 and not o.get("_bottom_unseen"):
             # floating: nearest surface at about this height
             cands = []
@@ -573,6 +670,12 @@ def place_on_supports(dyn, furniture, notes, log):
             a0, a1 = item_xz_bounds(best[1])
             o["_support_fp"] = (float(a0[0]), float(a1[0]), float(a0[1]), float(a1[1]))
         placed.append(o)
+    for o in mounted:              # wall-mounted things are fixed furniture in the physics demo
+        dyn.remove(o)
+        w_, h_, d_ = obj_dims(o)
+        f = {k: v for k, v in o.items() if k not in ("shape", "_bottom_unseen", "_support_fp")}
+        f.update(kind="box", size=[w_, h_, d_], movable=False, mounted="wall")
+        furniture.append(f)
     return n_hidden
 
 
@@ -928,6 +1031,9 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
             if col: item["color"] = col
             dyn.append(item)
 
+    # 4a. The same piece found twice (two overlapping masks) -> one box.
+    merge_duplicates(furniture, dyn, notes, log)
+
     # 4b. Objects behind the room wall (seen through a doorway) are not part of this room.
     beyond = []
     if drop_beyond_wall:
@@ -956,7 +1062,8 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
         f["boards"] = boards
 
     # 5. Put every object on the surface it stands on (floor, furniture top, shelf board, another object).
-    n_hidden = place_on_supports(dyn, furniture, notes, log)
+    room_walls = [{"axis": k[0], "at": v} for k, v in bounds.items() if v is not None]
+    n_hidden = place_on_supports(dyn, furniture, notes, log, walls=room_walls)
 
     # 6. Remove overlaps (depth noise, class-prior depths), keeping each object on its support,
     #    then check that nothing still interpenetrates.
