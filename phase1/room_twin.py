@@ -666,8 +666,21 @@ def place_on_supports(dyn, furniture, notes, log, walls=()):
         o["position"][1] = float(best[0])
         o["support"] = best[2]
         if best[1] is not None:
-            _clamp_into(o, best[1])
-            a0, a1 = item_xz_bounds(best[1])
+            sup = best[1]
+            if sup.get("kind") in ("table", "box") and not sup.get("mounted") and (sup.get("yaw", 0) or 0) == 0:
+                # Furniture is often partly hidden (a desk behind a chair), so its box is too small. An
+                # object seen resting on it is evidence of where its top is: grow the top to hold the
+                # object (up to 0.5 m per side) instead of dragging the object onto the visible part.
+                o0, o1 = item_xz_bounds(o); s0, s1 = item_xz_bounds(sup)
+                lo = np.maximum(np.minimum(s0, o0 - 0.01), s0 - 0.5)
+                hi = np.minimum(np.maximum(s1, o1 + 0.01), s1 + 0.5)
+                if (lo < s0 - 1e-6).any() or (hi > s1 + 1e-6).any():
+                    sup["position"][0], sup["position"][2] = float((lo[0] + hi[0]) / 2), float((lo[1] + hi[1]) / 2)
+                    sup["size"][0], sup["size"][2] = float(hi[0] - lo[0]), float(hi[1] - lo[1])
+                    sup.setdefault("grown_for", []).append(o["label"])
+                    log(f"{sup['label']}: top made bigger to hold {o['label']} (part of it is hidden)")
+            _clamp_into(o, sup)
+            a0, a1 = item_xz_bounds(sup)
             o["_support_fp"] = (float(a0[0]), float(a1[0]), float(a0[1]), float(a1[1]))
         placed.append(o)
     for o in mounted:              # wall-mounted things are fixed furniture in the physics demo
