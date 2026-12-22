@@ -2,24 +2,21 @@
 
 Live page: https://srinixo.github.io/Photo-to-3D-Scene-Twin/
 
-`index.html` is the whole app: no build and no server. You can also download it and double-click it. It needs
-internet, because three.js and Rapier load from cdn.jsdelivr.net.
+`index.html` is the whole app, with no build step. It needs internet, because three.js and Rapier load from
+cdn.jsdelivr.net.
 
 ## Use your own room
 
-1. Run `phase1/room_twin_kaggle.ipynb` on Kaggle with your photo (the page's **Open your room** button links to it).
-2. Download the `room_twin_….zip` it makes.
-3. Drop the zip on the page. `room_scene.json` on its own works too, but then there is no photo to compare with.
+- **On your PC:** double-click `Start simulator.bat` in the project folder and choose **Add a photo**. The helper sends
+  it to your Kaggle account and the 3D room opens by itself. See [`helper/README.md`](../helper/README.md).
+- **On the public page:** choose **Open a room file** and pick a `room_twin_….zip` from Kaggle. It is read in the browser
+  and not uploaded. The page can't make rooms there, because it has no Kaggle key and no GPU.
 
-The page can't turn a photo into 3D itself: that step needs a GPU, and this page is static so that hosting stays
-free. Files you open are read in the browser and are not uploaded.
+## What it shows
 
-## What it does
+Room size, the size of each object, and the photo laid over the 3D room from the photo's camera position.
 
-- **Room:** size, a stability check, and the photo laid over the 3D room from the photo's camera position.
-- **Gravity:** strength, tilt and earthquake shaking, with a log of what slid, toppled or fell.
-- **Robot test:** the push test from [`phase2`](../phase2/README.md). Each object ends up safe, may tip, may fall,
-  rolls away, too heavy or blocked. Results export as `.md` and `.json`.
+Gravity, shaking and the robot push test are hidden for now. Add `?tests` to the address to bring them back.
 
 It draws a frame only when something moves, and switches to low-power drawing if the computer is slow.
 
@@ -37,7 +34,7 @@ meshopt compressed files are not supported.
 
 ## Tested
 
-Headless Chromium with software graphics: both sample rooms, a Kaggle-style zip, a hand-made test `.glb`, wrong files,
-and a phone-sized screen. Not tested with a real SAM 3D mesh.
+Headless Chromium with software graphics: the photo button with a stand-in for Kaggle, both sample rooms, a Kaggle-style zip, a hand-made test `.glb`, wrong files,
+and a phone-sized screen. Also with real SAM 3D meshes from one room.
 
 Sample photo: NYU Depth V2 (from the Open3D sample data).

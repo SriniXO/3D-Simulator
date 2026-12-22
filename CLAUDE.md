@@ -5,27 +5,23 @@ updated by hand: when it disagrees with the code or `git log`, trust those and f
 
 ## What this project is
 
-One photo in, a simple 3D "digital twin" out, then physics tests on the twin. The current focus is **indoor rooms**:
-photo of a room → floor, walls and objects with sizes in metres → a virtual robot fingertip pushes each object → each
-object is rated safe, may tip, may fall, rolls away, too heavy or blocked. `README.md` has the full description.
+One photo of a room in, a simple 3D room out. The current focus is **only this flow** (the owner's decision, 2026-12-22):
+take a photo → add it in the web simulator → see the 3D room. `README.md` has the full description.
 
-There are two halves, joined by one file, `room_scene.json`:
+1. `Start simulator.bat` runs `helper/room_helper.py` on the owner's PC. It serves `docs/` on 127.0.0.1:8765 and adds `/api`.
+2. The page posts the photo. The helper uploads it to a private Kaggle dataset, pushes `phase1/room_twin_kaggle.ipynb` as
+   a private notebook with `SOURCE` and `INPUT_IMAGE` filled in, polls that version, and saves the zip in `inputs/rooms/`.
+3. The page opens the zip. `room_scene.json` in it joins the two halves.
 
-1. **Photo to 3D** needs a GPU and runs in Kaggle notebooks (`phase0/`, `phase1/`).
-2. **Simulation** runs in the browser (`docs/index.html`) with no server.
+## Status
 
-## Phases and status
-
-| Phase | Where | Status |
+| Part | Where | Status |
 |---|---|---|
-| 0. Street photo to 3D | `phase0/phase0_kaggle.ipynb` | Works on Kaggle with the sample bus photo and Mask2Former. SAM 3 and an own photo are untested in this notebook. |
-| 1. Room twin | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle, also with SAM 3 on a real room photo. Shapes are still rough. |
-| 2–4. Physics check, pusher, safety map | `phase2/robot_safety_lab.html` | Works. The web simulator includes the push test and is the version to use. |
-| 5. Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Demo video and write-up still to do. |
-| SAM 3D meshes | `phase0/sam3d_meshes_kaggle.ipynb` | Objects ran on a Kaggle T4. See below for what is not confirmed. |
-
-`room-gravity/` is the first physics demo. Keep it: the Phase 1 notebook downloads `room-gravity/index.html` from
-`main` to build its viewer.
+| Helper | `helper/` | Tested with a stand-in for Kaggle, on Linux. Not yet run with a real account or on Windows. |
+| Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
+| Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
+| SAM 3D meshes | `phase0/sam3d_meshes_kaggle.ipynb` | Objects ran on a Kaggle T4, by hand. Not part of the photo button yet. |
+| Street photo | `phase0/phase0_kaggle.ipynb` | Kept only because the SAM 3D notebook runs it when no room is attached. |
 
 ### Still rough or not confirmed
 
@@ -40,15 +36,12 @@ There are two halves, joined by one file, `room_scene.json`:
 
 ## What's next
 
-1. Re-run `phase0/sam3d_meshes_kaggle.ipynb` on Kaggle with the full Phase 1 results zip as input. Check the laptop
-   and bottle meshes. If they come out badly, the fallback is a laptop made of two thin panels and a plain cylinder
-   for the bottle.
-2. Open that room, with its meshes, in the web simulator and run the robot test. Drop the Phase 1 zip (or its
-   `room_scene.json`) and the SAM 3D zip together, or the SAM 3D zip onto a room that is already open. The simulator
-   reads `scene_meshes.json` to match `actor_0N_<class>.glb` to each object by its `room_label`, places a fitted mesh
-   at its own `mesh.position_world` at true size, and skips box stand-ins (`box_proxy`). "Show physics shapes" draws
-   the boxes physics uses over the meshes. Checked on the desk run in headless Chromium (2026-12-22).
-3. Demo video and write-up.
+1. First real run of the photo button on the owner's PC.
+2. Find out if a ticked `HF_TOKEN` secret survives a run started through the Kaggle API. `kernels push` has no field for
+   secrets. If it does not, one option is a private notebook, run once by hand, that saves the SAM 3 weights as its
+   output, which the helper then attaches (`kernel_sources`). Never put the token in a notebook or dataset.
+3. Add SAM 3D meshes to the same flow.
+4. Demo video and write-up.
 
 ## Running things
 
@@ -62,12 +55,13 @@ Internet to On, edit the Settings cell, Run All, then download the zip from Outp
 - Kaggle keeps old copies of imported notebooks. After a change here, import the file again.
 - Kaggle allows one GPU session at a time.
 
-**Web pages.** Double-click `docs/index.html`, or run `python -m http.server 8000` in `docs/` and open
-http://localhost:8000. They need internet, because three.js and Rapier load from jsDelivr. There is no build step.
+**Simulator.** `Start simulator.bat` on Windows. Without the photo button: double-click `docs/index.html`. It needs
+internet, because three.js and Rapier load from jsDelivr. There is no build step.
 
 **Tests.** CPU only, need just NumPy, take a few seconds:
 
 ```
+python helper/tests/test_room_helper.py
 python phase1/tests/test_room_shapes.py
 python phase1/tests/test_tall_furniture.py
 ```
@@ -81,7 +75,9 @@ A local GPU with 6 GB is too small for the full pipeline. Don't start heavy mode
   keep them identical.
 - **Room coordinates:** metres, y up, floor at y = 0, room centred on x = z = 0, camera looks towards −z. A position
   is the bottom centre of the item.
-- **`room_scene.json` is shared** by the notebooks, `docs/`, `phase2/` and `room-gravity/`. Add keys if needed, but
+- **The helper edits the notebook's Settings cell** by matching `SOURCE = "..."` and `INPUT_IMAGE = "..."`. Keep those
+  two lines in that form.
+- **`room_scene.json` is shared** by the notebooks and `docs/`. Add keys if needed, but
   don't rename or remove existing ones.
 - **Meshes change only the look.** Physics always uses the simple shape.
 - **`docs/` is the live website.** A push to `main` updates it.
@@ -94,7 +90,8 @@ A local GPU with 6 GB is too small for the full pipeline. Don't start heavy mode
   `sample_...`, but a private photo saved anywhere else would still be added. Add files by name and check `git status`
   before each commit. Never name a private result folder `sample_...`.
 - No `.ply` or `.zip` files, no tokens or passwords, and no personal details or PC paths.
-- Keep only needed files. Don't re-add the old notebooks and results that were removed in commit `29ecd1f`.
+- Keep only needed files. Don't re-add the old notebooks and results that were removed in commit `29ecd1f`, or `phase2/` and
+  `room-gravity/`, whose tests live on in `docs/index.html`.
 - Pushing straight to `main` is fine; pull requests aren't needed. Run `git pull` first, since `main` is also updated
   from elsewhere.
 - Say plainly what was tested and what wasn't. The README's "What works today" and "Honest limits" sections follow

@@ -7,7 +7,7 @@ Pure NumPy, runs on the CPU. Input is what the depth and segmentation stages wri
   instance HxW int32: 0 none, k = object id k
   objects list of {"id", "class", "label", "score"} for the instance ids
 
-Output: a scene dict in the room-gravity/index.html format (room / furniture / objects),
+Output: a scene dict in the docs/index.html format (room / furniture / objects),
 plus extra keys that index.html ignores ("twin", and per object "material", "push_estimate", ...).
 
 Frame: metres, y up, floor at y = 0, room centred on x = 0, z = 0, back wall at z = -depth/2

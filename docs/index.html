@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Room Twin Simulator</title>
-<meta name="description" content="Open a room rebuilt from one photo, look around it in 3D, change gravity, shake it, and let a virtual robot find out which objects are safe to push. Runs in the browser." />
+<meta name="description" content="Turn one photo of a room into a simple 3D room and look around in it." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232c6e63'/%3E%3Cpath d='M3 5l5-2 5 2v6l-5 2-5-2z' fill='%23fff'/%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -89,6 +89,10 @@
   .target { border:2px dashed var(--mat); border-radius:6px; padding:18px; text-align:center; background:var(--card-2); }
   .error { border-left:4px solid var(--fall); background:#fdeeee; padding:7px 10px; margin:12px 0; }
 
+  #job { margin-top:14px; } #job[data-stage=error] { border-left-color:var(--fall); background:#fdeeee; }
+  #jobSteps { margin:6px 0; padding-left:20px; color:var(--dim); } #jobSteps .now { color:var(--ink); font-weight:600; } #jobSteps .done::after { content:" ✓"; }
+  #preview { display:block; max-width:100%; max-height:260px; margin:0 auto 12px; border-radius:3px; }
+
   @media (max-width:1020px) {
     body { height:auto; min-height:100%; grid-template:auto 56vh auto auto / minmax(0,1fr); grid-template-areas:"bar" "view" "tools" "list"; }
     #tools, #list { border:0; overflow:visible; }
@@ -104,10 +108,17 @@
 <header>
   <h1>Room Twin Simulator</h1>
   <select id="sceneSel" aria-label="Room"></select>
-  <button class="btn main" id="open">Open your room</button>
+  <button class="btn main" id="add">Add a photo</button>
+  <button class="btn" id="open">Open a room file</button>
 </header>
 
 <section id="tools" aria-label="Tools">
+  <div id="job" class="check" role="status" hidden>
+    <b id="jobTitle"></b>
+    <ol id="jobSteps"></ol>
+    <p id="jobText" class="note"></p>
+    <a id="jobLink" target="_blank" rel="noopener">See this run on Kaggle</a>
+  </div>
   <div role="tablist" aria-label="Tools">
     <button role="tab" id="t-room" aria-controls="p-room" aria-selected="true">Room</button>
     <button role="tab" id="t-grav" aria-controls="p-grav" aria-selected="false" tabindex="-1">Gravity</button>
@@ -200,14 +211,34 @@
   <div id="detail"></div>
 </section>
 
+<dialog id="addDlg" aria-labelledby="addTitle">
+  <h2 id="addTitle">Turn a photo into a 3D room</h2>
+  <div id="addReady" hidden>
+    <p>Your photo goes to a private notebook on your own Kaggle account. The 3D room opens here when it is ready, usually after 15 to 25 minutes.</p>
+    <div class="target">
+      <img id="preview" alt="The photo you chose" hidden />
+      <button class="btn main" id="choosePhoto">Choose a photo</button>
+      <p class="note" style="margin:10px 0 0">JPG, PNG or WebP. You can also drag it onto the page.</p>
+    </div>
+    <p class="note">Best results: stand in a corner or doorway, hold the phone level at chest height, and get some floor and a wall in the picture. Use the original photo, because WhatsApp removes the lens data that gives the right size.</p>
+    <p class="note" id="hours"></p>
+  </div>
+  <div id="addOff" hidden>
+    <p>Turning a photo into 3D works when you start the simulator on your own PC, because it uses your private Kaggle sign-in.</p>
+    <ol>
+      <li><a href="https://github.com/SriniXO/3d-simulator" target="_blank" rel="noopener">Get the project from GitHub</a> and unzip it.</li>
+      <li>Double-click <b>Start simulator.bat</b> in the project folder.</li>
+      <li>Sign in to Kaggle when it asks. The simulator then opens by itself, with this button working.</li>
+    </ol>
+  </div>
+  <div class="error" id="addError" role="alert" hidden></div>
+  <input type="file" id="photoFile" hidden accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+  <div class="btns"><button class="btn main" id="make" hidden>Make the 3D room</button><button class="btn" id="closeAdd">Close</button></div>
+</dialog>
+
 <dialog id="dlg" aria-labelledby="dlgTitle">
-  <h2 id="dlgTitle">Open your room</h2>
-  <p>This page doesn't turn photos into 3D by itself, because that step needs a strong graphics card. Kaggle lends you one for free. You bring its result here.</p>
-  <ol>
-    <li><a href="https://www.kaggle.com/kernels/welcome?src=https://github.com/SriniXO/Photo-to-3D-Scene-Twin/blob/main/phase1/room_twin_kaggle.ipynb" target="_blank" rel="noopener">Open the room notebook in Kaggle</a>. If that link fails, <a href="https://github.com/SriniXO/Photo-to-3D-Scene-Twin/blob/main/phase1/room_twin_kaggle.ipynb" target="_blank" rel="noopener">download it from GitHub</a> and import it.</li>
-    <li>Turn on the GPU and internet, add your room photo as an input, set <b>SOURCE</b> to <b>"kaggle_input"</b>, and choose Run All.</li>
-    <li>Download the <b>room_twin</b> zip from the Output panel and open it here.</li>
-  </ol>
+  <h2 id="dlgTitle">Open a room file</h2>
+  <p>Open a room you made earlier: the <b>room_twin</b> zip from Kaggle.</p>
   <div class="target">
     <button class="btn main" id="choose">Choose files</button>
     <p class="note" style="margin:10px 0 0">The Kaggle zip, or room_scene.json. You can add the photo and .glb meshes at the same time. You can also drag them onto the page.</p>
@@ -229,6 +260,12 @@
 <script type="module">
 let THREE, OrbitControls, GLTFLoader, RAPIER, unzipSync;
 const $ = (id) => document.getElementById(id);
+// Gravity, shaking and the robot push test are hidden for now. Add ?tests to the address to bring them back.
+const TESTS = new URLSearchParams(location.search).has('tests');
+if (!TESTS) {
+  document.querySelector('[role=tablist]').hidden = true;
+  for (const id of ['pause', 'slow', 'reset', 'settle']) $(id).hidden = true;
+}
 try {
   [THREE, { OrbitControls }, { GLTFLoader }, { unzipSync }, { default: RAPIER }] = await Promise.all([
     import('three'), import('three/addons/controls/OrbitControls.js'), import('three/addons/loaders/GLTFLoader.js'),
@@ -971,6 +1008,7 @@ const swatch = (v) => `<i style="background:#${VERDICT[v].color.toString(16).pad
 function renderTable() {
   const order = live.items.map((_, i) => i);
   if (results) order.sort((a, b) => ORDER.indexOf(results[a].verdict) - ORDER.indexOf(results[b].verdict));
+  if (!TESTS) return renderSizes();
   $('objTable').innerHTML = `<tr><th scope="col">Object</th><th scope="col">${results ? 'If pushed' : 'Now'}</th><th scope="col" class="num">Weight (guess)</th></tr>`;
   for (const i of order) {
     const it = live.items[i], r = results?.[i], tr = document.createElement('tr');
@@ -984,7 +1022,19 @@ function renderTable() {
   if (results) $('key').innerHTML = [...ORDER].reverse().map((v) => `<span title="${VERDICT[v].help}">${swatch(v)}${VERDICT[v].name} <b>${results.filter((r) => r.verdict === v).length}</b></span>`).join('');
   tally();
 }
+// Without the tests, the list shows what was found in the photo and how big it is.
+function sizeText(o) {
+  const cm = (v) => Math.max(1, Math.round(v * 100)), [a, b, c] = o.size;
+  return o.shape === 'sphere' ? `${cm(a)}` : o.shape === 'cylinder' ? `${cm(a)} × ${cm(b)}` : `${cm(a)} × ${cm(b)} × ${cm(c)}`;
+}
+function renderSizes() {
+  const all = [...currentScene.objects.map((o, i) => [o, i]), ...currentScene.furniture.map((o) => [o, -1])];
+  $('objTable').innerHTML = '<tr><th scope="col">Object</th><th scope="col" class="num">Size in cm</th></tr>' +
+    all.map(([o, i]) => `<tr${i >= 0 && i === selected ? ' class="sel"' : ''}><td>${esc(o.label)}</td><td class="num">${sizeText(o)}</td></tr>`).join('');
+  $('tally').textContent = all.length ? `${plural(all.length, 'thing')} found. Sizes are estimates: width × height × depth.` : 'No objects were found in this photo.';
+}
 function tally() {
+  if (!TESTS) return;
   const c = (s) => live.items.filter((i) => i.worst === s).length, n = live.items.length;
   const parts = [[c('fell'), 'fell'], [c('toppled'), 'toppled'], [c('floated'), 'floated up'], [c('slid') + c('rolled'), 'slid or rolled']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`);
   $('tally').textContent = !n ? 'This room has no movable objects.' : parts.length ? `On screen: ${parts.join(', ')}, out of ${n}.` : `${plural(n, 'object')}, all in place.`;
@@ -995,6 +1045,7 @@ const SAYS = { fell: 'Falls', 'knocked other off': 'Knocks something off', tippe
 function selectObject(i, scroll = true) {
   selected = i;
   renderTable();
+  if (!TESTS) { $('objTable').querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); return; }
   const r = results?.[i], it = live.items[i], el = $('detail');
   if (!r) {
     el.innerHTML = `<h2>${esc(it.o.label)}</h2><p class="note">${fmtMass(it.mass)}, ${it.o.support ? 'on ' + esc(it.o.support) : 'support not listed'}. Click it in the 3D view to push it, or test it from every side.</p><div class="btns"><button class="btn" id="goTest">Go to the robot test</button></div>`;
@@ -1079,7 +1130,7 @@ function showRoom(sd, sceneAssets) {
   $('match').hidden = !canMatch(sd);
   $('photo').hidden = !assets.photo;
   if (assets.photo) { $('photo').src = $('ghost').src = assets.photo; }
-  $('hint').textContent = 'Click an object to push it. Drag to look around.';
+  $('hint').textContent = TESTS ? 'Click an object to push it. Drag to look around.' : 'Drag to look around. Click an object to see its size.';
   $('runInfo').textContent = 'Usually takes 2 to 30 seconds. The room on screen stays still while it runs.';
   wholeRoom();
 }
@@ -1111,7 +1162,7 @@ function readScene(raw) {
 }
 const baseName = (n) => n.split(/[\\/]/).pop();
 const IMG = /\.(jpe?g|png|webp)$/i;
-async function openFiles(fileList) {
+async function openFiles(fileList, name = null) {
   $('openError').hidden = true;
   $('choose').disabled = true;
   let title = '';
@@ -1156,9 +1207,10 @@ async function openFiles(fileList) {
         sceneAssets.meshes.set(fileSlug(g.name), root);
       } catch { throw new Error(`${baseName(g.name)} could not be read as a .glb mesh.`); }
     }
-    addRoom(jsons.length ? `Your file: ${baseName(title)}` : title, sd, sceneAssets, !jsons.length);
+    addRoom(jsons.length ? name ?? `Your file: ${baseName(title)}` : title, sd, sceneAssets, !jsons.length);
     if (glbs.length && !live.meshCount) say(`No object matches ${glbs.map((g) => baseName(g.name)).join(', ')}. Name each mesh after its object, for example ${slug(sd.objects[0]?.label ?? 'chair 1')}.glb.`);
     $('dlg').close();
+    return true;
   } catch (err) {
     $('openError').textContent = err.message; $('openError').hidden = false;
     if (!$('dlg').open) $('dlg').showModal();
@@ -1180,8 +1232,106 @@ const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; $('dropzone').hidden = false; } });
 addEventListener('dragleave', (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $('dropzone').hidden = true; } });
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; $('dropzone').hidden = true; if (e.dataTransfer.files.length) openFiles([...e.dataTransfer.files]); });
-$('sceneSel').addEventListener('change', (e) => { const r = ROOMS[e.target.value]; showRoom(r.scene, r.assets); });
+addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; $('dropzone').hidden = true; const files = [...e.dataTransfer.files];
+  if (helper && files.length === 1 && !/\.(zip|json|glb)$/i.test(files[0].name)) { showAdd(); pickPhoto(files[0]); }
+  else if (files.length) openFiles(files); });
+$('sceneSel').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v.startsWith('saved:')) { openSaved(v.slice(6)); return; }
+  const r = ROOMS[v]; showRoom(r.scene, r.assets);
+});
+
+// ---------- Photo to 3D, through the helper on this computer ----------
+// "Start simulator.bat" serves this page from 127.0.0.1 and adds /api. The public page has no helper.
+let helper = null, photo = null, watching = null, polling = false;
+const STEPS = [['uploading', 'Sending the photo to Kaggle'], ['starting', 'Starting the notebook'], ['queued', 'Waiting for a Kaggle GPU'], ['running', 'Building the 3D room'], ['downloading', 'Getting the room back']];
+const isActive = (job) => !!job && STEPS.some(([k]) => k === job.stage);
+const roomTitle = (id) => {
+  const [, y, mo, d, h, mi] = id.match(/(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)/);
+  return `Your room, ${new Date(y, mo - 1, d, h, mi).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
+};
+async function api(path, options) {
+  let r, body;
+  try { r = await fetch(path, options); body = await r.json(); }
+  catch { throw new Error('The simulator window on your PC is closed. Double-click Start simulator.bat again. A run that already started on Kaggle keeps going.'); }
+  if (!r.ok) throw new Error(body.error || 'Something went wrong.');
+  return body;
+}
+function addSaved(id) {
+  if ([...$('sceneSel').options].some((o) => o.value === `saved:${id}` || o.dataset.saved === id)) return;
+  $('sceneSel').add(new Option(roomTitle(id), `saved:${id}`));
+}
+async function openSaved(id) {
+  try {
+    const r = await fetch(`api/rooms/${id}.zip`);
+    if (!r.ok) throw new Error();
+    if (!await openFiles([new File([await r.blob()], 'room.zip')], roomTitle(id))) return;
+    [...$('sceneSel').options].find((o) => o.value === `saved:${id}`)?.remove();
+    $('sceneSel').selectedOptions[0].dataset.saved = id;
+  } catch {
+    $('sceneSel').value = String(ROOMS.findIndex((x) => x.scene === currentScene));
+    $('hint').textContent = 'That room could not be opened. Check that the simulator window on your PC is still open.';
+  }
+}
+function showJob(job) {
+  $('job').hidden = !job;
+  if (!job) return;
+  const active = isActive(job), at = STEPS.findIndex(([k]) => k === job.stage), basic = job.stage === 'done' && /^mask2former/.test(job.segmentation);
+  $('job').dataset.stage = job.stage;
+  $('jobTitle').textContent = active ? `Making your 3D room (${Math.floor(job.elapsed / 60)} min so far)` : job.stage === 'done' ? 'Your 3D room is ready' : 'The photo could not be turned into 3D';
+  $('jobSteps').hidden = !active;
+  $('jobSteps').innerHTML = STEPS.map(([, t], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${t}</li>`).join('');
+  $('jobText').textContent = job.error || job.note || (active ? 'This usually takes 15 to 25 minutes. You can close this tab, but keep the simulator window on your PC open.'
+    : basic ? 'Made with the basic object finder, because this Kaggle notebook has no HF_TOKEN. To use SAM 3, open the notebook on Kaggle, choose Edit, then Add-ons, Secrets, and tick HF_TOKEN.' : '');
+  $('jobText').hidden = !$('jobText').textContent;
+  $('jobLink').hidden = !(job.version && (job.stage !== 'done' || basic)); $('jobLink').href = job.url;
+  $('add').disabled = active;
+}
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    helper = await api('api/status');
+    const job = helper.job;
+    helper.rooms.forEach(addSaved);
+    showJob(job);
+    if (isActive(job)) watching = job.id;
+    else if (watching && watching === job?.id) { watching = null; if (job.stage === 'done') await openSaved(job.id); }
+  } catch (err) {
+    if (watching) { $('jobText').textContent = err.message; $('jobText').hidden = false; }
+  }
+  polling = false;
+  if (watching) setTimeout(poll, 5000);
+}
+function pickPhoto(file) {
+  $('addError').hidden = true;
+  if ($('preview').src) URL.revokeObjectURL($('preview').src);
+  photo = file; $('preview').src = URL.createObjectURL(file);
+  $('preview').hidden = $('make').hidden = false; $('choosePhoto').textContent = 'Choose another photo';
+}
+$('preview').addEventListener('error', () => {
+  photo = null; $('preview').hidden = $('make').hidden = true;
+  $('addError').textContent = 'This file could not be shown as a photo. iPhone HEIC photos have to be saved as JPG first.'; $('addError').hidden = false;
+});
+function showAdd() {
+  const on = !!helper && !helper.problem;
+  $('addReady').hidden = !on; $('addOff').hidden = !!helper; $('make').hidden = !on || !photo;
+  $('addError').hidden = !helper?.problem; $('addError').textContent = helper?.problem || '';
+  $('hours').textContent = helper?.gpu_hours == null ? '' : `When the simulator started, you had ${helper.gpu_hours} free Kaggle GPU hours left this week.`;
+  if (!$('addDlg').open) $('addDlg').showModal();
+}
+$('add').addEventListener('click', showAdd);
+$('closeAdd').addEventListener('click', () => $('addDlg').close());
+$('choosePhoto').addEventListener('click', () => $('photoFile').click());
+$('photoFile').addEventListener('change', (e) => { if (e.target.files[0]) pickPhoto(e.target.files[0]); e.target.value = ''; });
+$('make').addEventListener('click', async () => {
+  $('make').disabled = true; $('addError').hidden = true;
+  try {
+    const { job } = await api('api/photo', { method: 'POST', headers: { 'X-Room-Helper': '1' }, body: photo });
+    watching = job.id; showJob(job); $('addDlg').close(); setTimeout(poll, 1500);
+  } catch (err) { $('addError').textContent = err.message; $('addError').hidden = false; }
+  $('make').disabled = false;
+});
 
 // ---------- Controls ----------
 const SHAKE_PEAK = (2 * Math.PI * SHAKE_HZ) ** 2 / 9.81;
@@ -1328,6 +1478,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!it) return;
   const idx = live.items.indexOf(it);
   selectObject(idx, false);
+  if (!TESTS) { $('hint').textContent = `${it.o.label}: ${sizeText(it.o)} cm`; return; }
   if (live.push && !live.push.done) { say('The robot is still pushing. Click again when it has finished.'); return; }
   const push = ray.ray.direction.clone(); push.y = 0;
   if (push.lengthSq() < 1e-6) return;
@@ -1418,6 +1569,10 @@ ROOMS.forEach((r, i) => { r.scene = readScene(r.scene); r.assets = { meshes: new
 labels();
 setQuality(lowPower);
 showRoom(ROOMS[0].scene, ROOMS[0].assets);
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  await poll();
+  if (helper?.rooms.length) await openSaved(helper.rooms[0]);   // the newest room made on this computer
+}
 $('cover').remove();
 requestAnimationFrame(frame);
 </script>
