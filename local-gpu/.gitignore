@@ -1,0 +1,7 @@
+# Photos, results, models and the installed software stay on the PC. Only the scripts belong in git.
+*
+!.gitignore
+!README.md
+!make_room.py
+!requirements.txt
+!setup.ps1

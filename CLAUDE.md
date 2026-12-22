@@ -19,6 +19,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 |---|---|---|
 | Helper | `helper/` | Tested with a stand-in for Kaggle, on Linux. Not yet run with a real account or on Windows. |
 | Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
+| Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s, Mask2Former only. Not part of the photo button yet. |
 | Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
 | SAM 3D meshes | `phase0/sam3d_meshes_kaggle.ipynb` | Objects ran on a Kaggle T4, by hand. Not part of the photo button yet. |
 | Street photo | `phase0/phase0_kaggle.ipynb` | Kept only because the SAM 3D notebook runs it when no room is attached. |
@@ -66,7 +67,10 @@ python phase1/tests/test_room_shapes.py
 python phase1/tests/test_tall_furniture.py
 ```
 
-A local GPU with 6 GB is too small for the full pipeline. Don't start heavy model runs on the PC without asking.
+**Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the Phase 1 notebook and runs the two `phase1/`
+files. Its photos, results and models sit in the same folder, and `local-gpu/.gitignore` lets only the scripts through.
+
+A local GPU with 6 GB is too small for SAM 3 and SAM 3D. Don't start heavy model runs on the PC without asking.
 
 ## Things that are easy to break
 
