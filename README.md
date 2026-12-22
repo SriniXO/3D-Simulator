@@ -40,7 +40,7 @@ Kaggle sets everything up again for each photo, so expect about 15 to 25 minutes
 
 - **Notebook** (`phase1/room_twin_kaggle.ipynb`): ran on a Kaggle T4 with a public sample photo and Mask2Former, and with own room photos, also with SAM 3. [Sample result](phase1/results/sample_basement/summary.png).
 - **Web simulator** (`docs/index.html`): opens rooms, compares them with the photo and shows sizes. Tested in headless Chromium.
-- **Photo button and helper:** tested from photo to opened room with a stand-in for Kaggle, on Linux. **Not yet run against the real Kaggle or on Windows.**
+- **Photo button and helper:** tested from photo to opened room with a stand-in for Kaggle, on Linux. On a real Windows PC it signed in, sent the photo and started the Kaggle notebook; **a finished room coming back from the real Kaggle is not confirmed yet.**
 - **Rooms on your own GPU** ([`local-gpu/`](local-gpu/README.md)): makes the simple room on a 6 GB NVIDIA GPU under Windows in about 40 seconds, without Kaggle. Run by hand with two photos on one PC; not joined to the photo button yet.
 - **SAM 3D meshes** (`phase0/sam3d_meshes_kaggle.ipynb`): realistic object shapes, run by hand on Kaggle for now. Drop its zip onto an open room. Joining it to the photo button is the next step.
 - **Gravity and robot push tests:** hidden for now. Add `?tests` to the simulator's address to use them.

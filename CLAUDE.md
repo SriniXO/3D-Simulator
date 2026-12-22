@@ -17,7 +17,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 
 | Part | Where | Status |
 |---|---|---|
-| Helper | `helper/` | Tested with a stand-in for Kaggle, on Linux. Not yet run with a real account or on Windows. |
+| Helper | `helper/` | Tested with a stand-in for Kaggle. On the owner's Windows PC, sign-in, upload and starting the notebook worked (2026-12-22); a finished run is not confirmed. |
 | Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
 | Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s, Mask2Former only. Not part of the photo button yet. |
 | Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
@@ -37,7 +37,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 
 ## What's next
 
-1. First real run of the photo button on the owner's PC.
+1. Confirm that a real run of the photo button finishes and the room opens.
 2. Find out if a ticked `HF_TOKEN` secret survives a run started through the Kaggle API. `kernels push` has no field for
    secrets. If it does not, one option is a private notebook, run once by hand, that saves the SAM 3 weights as its
    output, which the helper then attaches (`kernel_sources`). Never put the token in a notebook or dataset.
