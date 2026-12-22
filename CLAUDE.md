@@ -35,7 +35,7 @@ There are two halves, joined by one file, `room_scene.json`:
 - The SAM 3D step that fits each mesh to the photo was checked only on saved results, not yet inside Kaggle.
 - `OBJ_MAX_ACTORS` is now 6, so that small items such as a laptop and a bottle get real meshes. Not run yet.
 - SAM 3D Body (people) and the notebook's bus sample have never been run.
-- The web simulator has never been tested with a real SAM 3D mesh.
+- The web simulator was tested with real SAM 3D meshes (desk run) only in headless Chromium.
 - Mass and friction are guesses per object type (`CLASSES` in `phase1/room_twin.py`), so "too heavy" is a guess too.
 
 ## What's next
@@ -43,9 +43,11 @@ There are two halves, joined by one file, `room_scene.json`:
 1. Re-run `phase0/sam3d_meshes_kaggle.ipynb` on Kaggle with the full Phase 1 results zip as input. Check the laptop
    and bottle meshes. If they come out badly, the fallback is a laptop made of two thin panels and a plain cylinder
    for the bottle.
-2. Open that room, with its meshes, in the web simulator and run the robot test. **Names don't match yet:** the
-   notebook writes `actor_03_chair.glb`, while the simulator looks for `chair_1.glb` (the object's label) or a
-   `"mesh"` field in `room_scene.json`. Rename the files or add the field.
+2. Open that room, with its meshes, in the web simulator and run the robot test. Drop the Phase 1 zip (or its
+   `room_scene.json`) and the SAM 3D zip together, or the SAM 3D zip onto a room that is already open. The simulator
+   reads `scene_meshes.json` to match `actor_0N_<class>.glb` to each object by its `room_label`, places a fitted mesh
+   at its own `mesh.position_world` at true size, and skips box stand-ins (`box_proxy`). "Show physics shapes" draws
+   the boxes physics uses over the meshes. Checked on the desk run in headless Chromium (2026-12-22).
 3. Demo video and write-up.
 
 ## Running things

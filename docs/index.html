@@ -117,6 +117,7 @@
   <div role="tabpanel" id="p-room" aria-labelledby="t-room">
     <h2 id="roomName"></h2>
     <dl class="facts" id="facts"></dl>
+    <div class="btns" id="physBox" hidden style="margin-top:0"><button class="btn" id="phys" aria-pressed="false">Show physics shapes</button></div>
     <div id="settle" class="check"></div>
     <div id="photoBox">
       <h2>Compare with the photo</h2>
@@ -331,7 +332,7 @@ new ResizeObserver(resize).observe(view);
 
 // ---------- Physics ----------
 const DT = 1 / 120;
-const state = { g: 9.81, tilt: 0, shakeAmp: 0.02, shakeUntil: 0, quake: false, paused: false, slow: false, colors: true };
+const state = { g: 9.81, tilt: 0, shakeAmp: 0.02, shakeUntil: 0, quake: false, paused: false, slow: false, colors: true, phys: false };
 const cfg = { speed: 0.25, depth: 0.10, forceLimit: 25, heightFrac: 0.6, nDirs: 8, repeats: 3 };
 let live = null, currentScene = null, assets = { meshes: new Map(), photo: null }, results = null, lastRun = null, settleInfo = null, selected = -1;
 
@@ -340,13 +341,15 @@ const gravityVec = (g = state.g, tiltDeg = 0) => { const a = THREE.MathUtils.deg
 const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...extra });
 
 // A .glb mesh for an object or furniture piece: named in its "mesh" field, or a file named like its label
-// ("chair 1" finds chair_1.glb). The mesh is only the look; physics keeps using the simple shape and size.
+// ("chair 1" finds chair_1.glb), or listed for that label in the SAM 3D notebook's scene_meshes.json.
+// The mesh is only the look; physics keeps using the simple shape and size.
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const fileSlug = (f) => slug(baseName(String(f)).replace(/\.glb$/i, ''));
 function meshFor(o) {
   const named = typeof o.mesh === 'string' ? o.mesh : o.mesh?.file;
-  const src = assets.meshes.get(named ? slug(named.split(/[\\/]/).pop().replace(/\.glb$/i, '')) : slug(o.label));
+  const placed = assets.placements?.get(slug(o.label));   // from scene_meshes.json
+  const src = assets.meshes.get(named ? fileSlug(named) : placed ? placed.file : slug(o.label));
   if (!src) return null;
-  // Meshes are y-up in the room's axes. Stand it on the shape's base, match the measured height, undo the shape's yaw.
   const inner = src.clone(true), mats = [];
   inner.traverse((n) => {
     if (!n.isMesh) return;
@@ -357,11 +360,39 @@ function meshFor(o) {
   });
   const box = new THREE.Box3().setFromObject(inner), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   if (!mats.length || !(size.y > 1e-6)) return null;
-  const h = o.shape === 'sphere' ? o.size[0] : o.size[1], k = h / size.y;
-  inner.position.sub(new THREE.Vector3(mid.x, box.min.y, mid.z));
-  const g = new THREE.Group(); g.add(inner); g.scale.setScalar(k);
-  g.rotation.y = -THREE.MathUtils.degToRad(o.yaw || 0);
+  const h = o.shape === 'sphere' ? o.size[0] : o.size[1];
+  const g = new THREE.Group(); g.add(inner);
+  g.rotation.y = -THREE.MathUtils.degToRad(o.yaw || 0);   // mesh axes are the room's axes: undo the shape's yaw
+  if (placed?.at) {
+    // Fitted to the photo already: true size, origin at its bottom centre, placed where it was measured.
+    inner.position.set(placed.at[0] - o.position[0], placed.at[1] - o.position[1], placed.at[2] - o.position[2]);
+  } else {
+    // Stand it on the shape's base and match the measured height.
+    inner.position.sub(new THREE.Vector3(mid.x, box.min.y, mid.z));
+    g.scale.setScalar(h / size.y);
+  }
   return { group: g, mats, height: h };
+}
+
+// SAM 3D notebook output: which mesh file belongs to which object, and where it was fitted.
+// Box stand-ins (source "box_proxy") are skipped, so the simple shape shows instead.
+function readMeshIndex(raw) {
+  if (!Array.isArray(raw?.actors)) return null;
+  const m = new Map();
+  for (const a of raw.actors) {
+    const f = a?.mesh?.file, label = a?.room_label ?? a?.label;
+    if (typeof f !== 'string' || label == null || a.mesh.source === 'box_proxy') continue;
+    const p = a.mesh.position_world, at = Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null;
+    m.set(slug(label), { file: fileSlug(f), at });
+  }
+  return m;
+}
+
+// Orange edges of the simple shape physics uses, drawn over a mesh so the two can be compared.
+function physOutline(geom) {
+  const l = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 20), new THREE.LineBasicMaterial({ color: 0xff8a00, depthTest: false, transparent: true }));
+  l.renderOrder = 10; l.userData.phys = true; l.visible = state.phys;
+  return l;
 }
 
 // A kinematic part of the room (floor, walls, furniture). Kinematic so the room can be shaken.
@@ -382,7 +413,13 @@ function addRoomBody(S, position, yawDeg, parts, color, skin = null) {
       group.add(m);
     }
   }
-  if (skin) { group.add(skin.group); S.meshCount++; }
+  if (skin) {
+    group.add(skin.group); S.meshCount++;
+    for (const p of parts) if (p.visible !== false) {
+      const geom = new THREE.BoxGeometry(...p.size), l = physOutline(geom); geom.dispose();
+      l.position.set(...p.offset); group.add(l);
+    }
+  }
   group.position.set(...position); group.quaternion.copy(q);
   if (S.render) S.group.add(group);
   S.roomParts.push({ body, handle: body.handle, base: new THREE.Vector3(...position), group });
@@ -489,8 +526,8 @@ function addObject(S, o) {
     const skin = meshFor(o);
     let mesh;
     if (skin) {
+      mesh = new THREE.Group(); skin.group.position.y = -halfH; mesh.add(skin.group, physOutline(geom));
       geom.dispose(); S.meshCount++;
-      mesh = new THREE.Group(); skin.group.position.y = -halfH; mesh.add(skin.group);
       it.mats = skin.mats;
     } else {
       const baseColor = hexColor(o.color, m.color);
@@ -856,7 +893,7 @@ async function runAll(sceneData, c, job, onProgress = () => {}) {
 
 // ---------- The room on screen ----------
 function dispose(obj) {
-  obj.traverse((o) => { if (o.isMesh) { for (const m of [o.material].flat()) m.dispose(); if (!o.userData.shared) o.geometry.dispose(); } });
+  obj.traverse((o) => { if (o.isMesh || o.isLine) { for (const m of [o.material].flat()) m.dispose(); if (!o.userData.shared) o.geometry.dispose(); } });
   scene.remove(obj);
 }
 function buildWorld() {
@@ -1029,6 +1066,7 @@ function showRoom(sd, sceneAssets) {
   renderTable();
   const R = sd.room, nMesh = live.meshCount;
   $('roomName').textContent = sd.name || 'Unnamed room';
+  $('physBox').hidden = !nMesh;
   $('facts').innerHTML = [['Floor', `${R.width.toFixed(1)} × ${R.depth.toFixed(1)} m`], ['Height', `${R.height.toFixed(1)} m`], ['Can move', plural(sd.objects.length, 'object')], ['Fixed', plural(sd.furniture.length, 'piece') + ' of furniture'],
     ...(nMesh ? [['3D meshes', `${nMesh} of ${sd.objects.length + sd.furniture.length}`]] : [])].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
   const m = settleInfo.moved;
@@ -1085,11 +1123,14 @@ async function openFiles(fileList) {
         let inside;
         try { inside = unzipSync(data, { filter: (e) => /(\.json|\.glb|(^|\/)image\.(png|jpe?g))$/i.test(e.name) && e.originalSize < 2e8 }); }
         catch { throw new Error(`${f.name} could not be unzipped. Download it from Kaggle again.`); }
-        for (const [name, d] of Object.entries(inside)) got.push({ name, data: d });
-        title ||= f.name;
+        for (const [name, d] of Object.entries(inside)) got.push({ name, data: d, from: f.name });
       } else got.push({ name: f.name, data });
     }
-    const jsons = got.filter((f) => /\.json$/i.test(f.name)).sort((a, b) => (baseName(b.name) === 'room_scene.json') - (baseName(a.name) === 'room_scene.json') || a.name.length - b.name.length);
+    let placements = null;   // SAM 3D scene_meshes.json, if any
+    for (const f of got.filter((f) => /\.json$/i.test(f.name))) {
+      try { const idx = readMeshIndex(JSON.parse(new TextDecoder().decode(f.data))); if (idx) { placements = new Map([...(placements ?? []), ...idx]); f.meshIndex = true; } } catch { /* not a mesh index */ }
+    }
+    const jsons = got.filter((f) => /\.json$/i.test(f.name) && !f.meshIndex).sort((a, b) => (baseName(b.name) === 'room_scene.json') - (baseName(a.name) === 'room_scene.json') || a.name.length - b.name.length);
     const glbs = got.filter((f) => /\.glb$/i.test(f.name)), img = got.find((f) => IMG.test(f.name));
     let sd, sceneAssets;
     if (jsons.length) {
@@ -1097,21 +1138,22 @@ async function openFiles(fileList) {
       for (const j of jsons) {
         let raw;
         try { raw = JSON.parse(new TextDecoder().decode(j.data)); } catch { firstErr ??= new Error(`${baseName(j.name)} is not valid JSON.`); continue; }
-        try { sd = readScene(raw); title ||= j.name; break; } catch (err) { firstErr ??= err; }
+        try { sd = readScene(raw); title = j.from ?? j.name; break; } catch (err) { firstErr ??= err; }
       }
       if (!sd) throw firstErr;
-      sceneAssets = { meshes: new Map(), photo: null };
-    } else if (glbs.length || img) {   // extra files for the room that is already open
+      sceneAssets = { meshes: new Map(), photo: null, placements: null };
+    } else if (glbs.length || img || placements) {   // extra files for the room that is already open
       sd = currentScene; title = $('sceneSel').selectedOptions[0].textContent;
-      sceneAssets = { meshes: new Map(assets.meshes), photo: assets.photo };
+      sceneAssets = { meshes: new Map(assets.meshes), photo: assets.photo, placements: assets.placements };
     } else throw new Error(fileList.length ? 'No room file found. Choose the Kaggle zip or room_scene.json.' : 'No file was dropped.');
+    if (placements) sceneAssets.placements = new Map([...(sceneAssets.placements ?? []), ...placements]);
     if (img) sceneAssets.photo = URL.createObjectURL(new Blob([img.data]));
     for (const g of glbs) {
       try {
         const { scene: root } = await new GLTFLoader().parseAsync(g.data.buffer.slice(g.data.byteOffset, g.data.byteOffset + g.data.byteLength), '');
         root.updateMatrixWorld(true);
         root.traverse((n) => { n.userData.shared = true; });
-        sceneAssets.meshes.set(slug(baseName(g.name).replace(/\.glb$/i, '')), root);
+        sceneAssets.meshes.set(fileSlug(g.name), root);
       } catch { throw new Error(`${baseName(g.name)} could not be read as a .glb mesh.`); }
     }
     addRoom(jsons.length ? `Your file: ${baseName(title)}` : title, sd, sceneAssets, !jsons.length);
@@ -1172,6 +1214,13 @@ $('slow').addEventListener('click', () => { state.slow = !state.slow; press('slo
 $('reset').addEventListener('click', () => { state.tilt = 0; $('tilt').value = 0; labels(); resetRoom(); $('hint').textContent = 'Everything is back in place.'; });
 $('home').addEventListener('click', wholeRoom);
 $('colors').addEventListener('click', () => { state.colors = !state.colors; press('colors', state.colors); applyColors(); });
+$('phys').addEventListener('click', () => {
+  state.phys = !state.phys;
+  $('phys').setAttribute('aria-pressed', String(state.phys));
+  $('phys').textContent = state.phys ? 'Hide physics shapes' : 'Show physics shapes';
+  live?.group.traverse((n) => { if (n.userData.phys) n.visible = state.phys; });
+  dirty = true;
+});
 $('match').addEventListener('click', () => { if (matched) { leaveMatch(); controls.update(); } else matchPhoto(); });
 $('low').addEventListener('change', (e) => { lowAuto = false; setQuality(e.target.checked); try { localStorage.setItem('roomtwin.low', e.target.checked ? '1' : '0'); } catch { /* storage blocked */ } });
 $('shot').addEventListener('click', () => { renderer.render(scene, camera); renderer.domElement.toBlob((b) => b && save('room_twin.png', b)); });
