@@ -1,0 +1,23 @@
+# This repo is public: keep photos of homes and people, and anything made from them, out of git.
+/inputs/
+
+# Results: only the public samples (folders named sample_...) belong here.
+/phase*/results/*
+!/phase*/results/sample_*/
+
+# Large files, and Kaggle result downloads
+*.ply
+*.zip
+*.npz
+room_twin_*/
+dt_sim_*/
+
+# Secrets and local settings
+.env
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/

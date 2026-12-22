@@ -88,8 +88,9 @@ A local GPU with 6 GB is too small for the full pipeline. Don't start heavy mode
 
 - **This repo is public. Never commit photos of a home or of people, or anything made from them** (scene files,
   meshes, viewers, screenshots). Only the public sample photos and their results belong here.
-- **Never use `git add .` or `git add -A`.** A working folder can hold private photos and results that git doesn't
-  ignore. Add files by name and check `git status` before each commit.
+- **Never use `git add .` or `git add -A`.** `.gitignore` skips `inputs/` and every result folder not named
+  `sample_...`, but a private photo saved anywhere else would still be added. Add files by name and check `git status`
+  before each commit. Never name a private result folder `sample_...`.
 - No `.ply` or `.zip` files, no tokens or passwords, and no personal details or PC paths.
 - Keep only needed files. Don't re-add the old notebooks and results that were removed in commit `29ecd1f`.
 - Pushing straight to `main` is fine; pull requests aren't needed. Run `git pull` first, since `main` is also updated
