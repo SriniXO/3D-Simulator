@@ -28,7 +28,7 @@ table (Phase 4). No robot hardware is needed.
    If the browser blocks it, run `python -m http.server 8000` in this folder and open
    http://localhost:8000/robot_safety_lab.html.
 2. Pick a scene in the **Scene** list, or drag your own `room_scene.json`
-   (for example `phase1/results/own_photo_room/room_scene.json`) onto the page.
+   (for example `phase1/results/sample_basement/room_scene.json`) onto the page.
 3. Read the **Phase 2 check** box: it says whether every object stays at rest for 3 s with nothing touching it.
 4. Press **Run push test**. It takes about 2 s for a small twin and about 8 s for the 26-object sample room.
 5. Click a row on the right to see each side's result and to **replay** the worst (or safest) push live,
@@ -77,7 +77,7 @@ Headless Chromium + Playwright with the real page (three.js 0.187, Rapier 0.21),
 | Sample living room (hand-built, 26 objects) | 26/26 at rest | ~520 pushes (3 per side), ~12 s | 5 safe, 3 may tip, 16 may fall, 1 too heavy, 1 blocked |
 | Phase 1 twin, NYU basement sample (6 objects) | 6/6 at rest | ~130 pushes, ~2 s | 2 safe, 3 may tip, 1 too heavy |
 | Phase 1 synthetic test room (3 objects) | 3/3 at rest | ~60 pushes, ~1 s | 2 may fall (book and bottle), 1 too heavy |
-| Own photo twin (from `phase1/results/own_photo_room`) | 8/9 at rest, bottle 2 moves by itself | ~190 pushes, ~2 s | 3 safe, 3 may tip, 2 may fall, 1 too heavy |
+| Own photo twin (file not in this repo) | 8/9 at rest, bottle 2 moves by itself | ~190 pushes, ~2 s | 3 safe, 3 may tip, 2 may fall, 1 too heavy |
 
 Spot checks that match intuition: the mug at the table edge falls only when pushed towards the edge;
 pushing the bottom of the block tower knocks the top blocks off; the 4.8 kg moving box with another box on

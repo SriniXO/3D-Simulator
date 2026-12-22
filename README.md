@@ -72,39 +72,12 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 
 - **Web simulator (Phase 5).** [`docs/index.html`](docs/index.html), hosted at [srinixo.github.io/Photo-to-3D-Scene-Twin/](https://srinixo.github.io/Photo-to-3D-Scene-Twin/). One page that opens the Kaggle zip (or `room_scene.json`), shows the room in 3D, overlays the original photo from the photo's own camera position, changes gravity, tilts and shakes the room, and runs the robot push test with export. It also accepts `.glb` meshes. It has no server: files are read in the browser, and the photo-to-3D step runs on Kaggle because it needs a GPU. See [`docs/README.md`](docs/README.md).
 - **Phase 0 on Kaggle.** `phase0/phase0_kaggle.ipynb` ran end to end on a Kaggle T4 with the sample bus photo (Mask2Former segmentation, since SAM 3 was not enabled). It found the road, 1 bus and 5 people, estimated a camera height of 1.81 m, and wrote the splats, `scene.json` and a summary sheet. Weak spot: the bus is a large region to paint out, so the background behind it is smeared.
-- **Phase 1 room twin on Kaggle.** `phase1/room_twin_kaggle.ipynb` ran on a Kaggle T4 with a sample basement photo (NYU Depth V2) and wrote `room_scene.json`, a summary sheet and a 3D viewer (GPU peak about 2.6 GB). It also ran on one photo of a furnished room (4 furniture pieces, 9 objects). After that first run the shape fitting was improved and the sample twin rebuilt on CPU from the same depth and masks: the white wardrobe the segmentation called "wall" is now found from depth ([picture](phase1/results/sample_basement/wardrobe_found_from_depth.png)); boxes ignore wall and floor seen next to or through an object (chair backs, under tables) and use tighter depths for chairs, sofas and cushions; a sofa is a seat plus a back rest; the room ends at the nearest wall and things seen through a doorway are left out (the sample room went from 6.0 x 7.1 m to 4.4 x 3.6 m, flagged as unreliable because two sides have no visible wall); small things are put on what is under them (an "unseen support" box when nothing was detected); and overlaps are pushed apart and checked. Tests: `phase1/tests/` (synthetic rooms, CPU only). Objects are still rough boxes, not exact shapes. Results are in [`phase1/results/`](phase1/results).
+- **Phase 1 room twin on Kaggle.** `phase1/room_twin_kaggle.ipynb` ran on a Kaggle T4 with a sample basement photo (NYU Depth V2) and wrote `room_scene.json`, a summary sheet and a 3D viewer (GPU peak about 2.6 GB). It also ran on one photo of a furnished room (4 furniture pieces, 9 objects), and on a photo of a desk in a room with **SAM 3** doing the segmentation (needs approved Hugging Face access; those photos are not stored here). After that first run the shape fitting was improved and the sample twin rebuilt on CPU from the same depth and masks: the white wardrobe the segmentation called "wall" is now found from depth ([picture](phase1/results/sample_basement/wardrobe_found_from_depth.png)); boxes ignore wall and floor seen next to or through an object (chair backs, under tables) and use tighter depths for chairs, sofas and cushions; a sofa is a seat plus a back rest; the room ends at the nearest wall and things seen through a doorway are left out (the sample room went from 6.0 x 7.1 m to 4.4 x 3.6 m, flagged as unreliable because two sides have no visible wall); small things are put on what is under them (an "unseen support" box when nothing was detected); and overlaps are pushed apart and checked. Tests: `phase1/tests/` (synthetic rooms, CPU only). Objects are still rough boxes, not exact shapes. Results are in [`phase1/results/`](phase1/results).
 - **SAM 3D meshes notebook.** `phase0/sam3d_meshes_kaggle.ipynb` turns each detected object or person into a full 3D mesh with Meta SAM 3D, then fits its size and position to the photo. SAM 3D Objects ran on a Kaggle T4 on a room photo; people (SAM 3D Body) have not been tested yet. With no input attached it builds the Phase 0 bus sample itself; it also takes a Phase 1 room results zip.
 - **Phase 2–4 Robot Safety Lab.** `phase2/robot_safety_lab.html` is one HTML file (three.js + Rapier, no install). It loads a `room_scene.json` (or the built-in samples), checks that every object stays at rest for 3 s (Phase 2), then a virtual robot fingertip pushes each object from 8 sides, 3 times in a row per side, at 0.25 m/s, 10 cm past first touch, stopping at a 25 N force limit (all adjustable). It records slide, tilt, drop, push force and knock-on effects, colours each object **safe**, **may tip**, **may fall**, **rolls away**, **too heavy** or **blocked**, and exports `safety_map.json` and `safety_report.md`. Click a row to replay the worst push live. To open it, download the file and double-click it (needs internet for the CDN libraries). Results: sample living room 5 safe / 3 tip / 16 fall / 1 too heavy / 1 blocked (with 3 pushes per side); basement twin 2 safe / 3 tip / 1 too heavy; own room twin 3 safe / 3 tip / 2 fall / 1 too heavy, and the settle check caught one bottle that was placed overlapping others. Tested only in headless Chromium (software WebGL), not on a real robot. Masses and friction are Phase 1's per-class guesses, so "too heavy" depends on them. Details in [`phase2/README.md`](phase2/README.md).
 - **Room Gravity Lab.** `room-gravity/index.html` is a browser demo of a room with 26 objects where you change gravity, tilt, shake or push and it lists what slid, toppled or fell. `room_to_scene.py` converts depth + masks into the physics scene JSON (tested only on synthetic data so far).
 
-### Test on a second photo: 13 objects found by Mask2Former
-
-To check the Phase 1 segmentation on a different kind of room, the pipeline was run on a user-supplied interior photo (used only to test the pipeline; the original photo is not stored in this repo). Mask2Former coloured the floor green, the walls blue and the ceiling yellow, and boxed each object.
-
-![Phase 1 segmentation on a second room photo](phase1/results/own_room_segmentation.png)
-
-| # | Object | Model label | Score |
-|---|---|---|---|
-| 1 | lamp | lamp | 0.99 |
-| 2 | sofa | sofa | 0.99 |
-| 3 | cabinet | cabinet | 0.99 |
-| 4 | soft | cushion | 0.99 |
-| 5 | chair | chair | 0.99 |
-| 6 | cabinet | cabinet | 0.98 |
-| 7 | soft | cushion | 0.96 |
-| 8 | bottle | bottle | 0.93 |
-| 9 | cabinet | cabinet | 0.93 |
-| 10 | bottle | bottle | 0.93 |
-| 11 | bottle | bottle | 0.76 |
-| 12 | bottle | bottle | 0.70 |
-| 13 | plate | plate | 0.57 |
-
-Honest notes:
-- **Room size is unreliable for cropped photos.** When the photo shows only part of the room, the floor and walls are cut off, so the estimated room size should not be trusted.
-- **Some boxes are oversized.** A few object boxes cover more than the object itself (for example where an object overlaps the floor or a neighbouring object).
-- Low scores (the last bottles and the plate) may be wrong or duplicate detections.
-
-Not tested yet: an own photo through Phase 0, SAM 3D Body on people, the simple photo-to-3D notebook on a real GPU, SAM 3 (needs approved Hugging Face access), the Colab notebook on a real GPU, and `room_to_scene.py` on a real room photo.
+Not tested yet: an own photo through Phase 0, SAM 3 in the Phase 0 notebook, SAM 3D Body on people, and `room_to_scene.py` on a real room photo.
 
 ---
 
@@ -113,8 +86,6 @@ Not tested yet: an own photo through Phase 0, SAM 3D Body on people, the simple 
 | Path | What it is |
 |---|---|
 | `phase0/phase0_kaggle.ipynb` | **Main notebook.** Full Phase 0 pipeline for Kaggle |
-| `phase0/photo_to_3d_simple_kaggle.ipynb` | Simple version: photo → SHARP splat (`photo.ply`) + drag-and-drop `viewer.html`. Also prints GPU memory used |
-| `phase0/phase0_photo_to_3d_spike.ipynb` | Original Colab version of Phase 0 |
 | `phase0/sam3d_meshes_kaggle.ipynb` | SAM 3D Objects / Body: one 3D mesh per detected object or person |
 | `phase0/results/sample_bus/` | Phase 0 evidence from the sample bus photo: `scene.json` and `summary.png` |
 | `phase1/room_twin_kaggle.ipynb` | **Phase 1 notebook.** Room photo → floor, walls, each object as a box with size, guessed mass and material, `room_scene.json` and a 3D viewer |
@@ -122,8 +93,6 @@ Not tested yet: an own photo through Phase 0, SAM 3D Body on people, the simple 
 | `phase1/synthetic_test_room_scene.json` | Output from a synthetic test room, used to check the code without a GPU |
 | `phase1/tests/` | CPU tests on synthetic rooms: tall furniture hidden in the wall mask, see-through chair, doorway to another room, items on surfaces, no overlaps |
 | `phase1/results/sample_basement/` | Phase 1 evidence from the sample basement photo: `room_scene.json`, `summary.png`, depth and segmentation previews, `room_twin_viewer.html` |
-| `phase1/results/own_room_segmentation.png` | Phase 1 segmentation result on a second room photo (13 objects, screenshot only) |
-| `phase1/results/own_photo_room/` | Phase 1 `room_scene.json` and viewer from one own room photo (photo not included); `room_scene_repaired.json` has supports and overlaps fixed |
 | `docs/` | **Web simulator.** The page GitHub Pages serves, plus one sample photo. See [`docs/README.md`](docs/README.md) |
 | `phase2/robot_safety_lab.html` | **Phase 2–4.** Physics check, virtual pusher and safety map in one HTML file. See [`phase2/README.md`](phase2/README.md) |
 | `phase2/results/` | Example `safety_map.json` and `safety_report.md` for the sample living room and the basement twin |
@@ -135,13 +104,13 @@ Not tested yet: an own photo through Phase 0, SAM 3D Body on people, the simple 
 
 One-time setup: sign up at [kaggle.com](https://www.kaggle.com) and verify your phone number (Settings → Phone verification). Without it, GPU and internet stay locked.
 
-1. **Import the notebook.** [kaggle.com/code](https://www.kaggle.com/code) → New Notebook → **File → Import Notebook** → upload `phase0/phase0_kaggle.ipynb` (or the simple notebook).
+1. **Import the notebook.** [kaggle.com/code](https://www.kaggle.com/code) → New Notebook → **File → Import Notebook** → upload `phase0/phase0_kaggle.ipynb`.
 2. **GPU.** Right panel → Session options → **Accelerator → GPU T4 x2** (the notebook uses one T4).
 3. **Internet.** Same panel → **Internet → On** (needed to download models).
 4. **HF_TOKEN (optional, for SAM 3).** Request access at [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3), create a read token, then **Add-ons → Secrets → Add** a secret named `HF_TOKEN` and tick it for this notebook. Without it the notebook uses Mask2Former automatically. Never paste the token into a cell.
 5. **Your photo (optional).** Right panel → **Input → Upload → New Dataset**, drop in your photo, Create. Then in the `# ⚙️ Settings` cell set `SOURCE = "kaggle_input"` (default `"sample"` uses a public street photo). Use the original phone photo if you can: WhatsApp strips the focal length.
 6. **Run All.** The first run spends about 10–15 minutes building the model environments; each model stage after that takes about a minute.
-7. **Results** are in `/kaggle/working/outputs` plus a zip. Download them from the Output panel before the session ends. Open the `.ply` splat in [superspl.at/editor](https://superspl.at/editor) or with the simple notebook's `viewer.html`. The `.ply` splats and zips are not stored in this repo because they are large (about 66 MB each).
+7. **Results** are in `/kaggle/working/outputs` plus a zip. Download them from the Output panel before the session ends. Open the `.ply` splat in [superspl.at/editor](https://superspl.at/editor). The `.ply` splats and zips are not stored in this repo because they are large (about 66 MB each).
 
 Room Gravity Lab needs no GPU: open `room-gravity/index.html` in Chrome or Edge (needs internet for the CDN libraries), or run `python -m http.server` in that folder.
 
