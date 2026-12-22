@@ -4,7 +4,9 @@
 
 Take one photo, turn it into a 3D digital twin, and run simulations on the twin instead of the real place.
 
-> Status: research prototype. Phase 0 (photo to 3D) and a first Phase 1 room twin run on Kaggle's free GPU. The simulator parts are still being built. See [What works today](#what-works-today) and [Honest limits](#honest-limits).
+**Try the simulator in your browser: [srinixo.github.io/Photo-to-3D-Scene-Twin/](https://srinixo.github.io/Photo-to-3D-Scene-Twin/)**
+
+> Status: research prototype. Phase 0 (photo to 3D) and a first Phase 1 room twin run on Kaggle's free GPU. The web simulator opens the room files they make. See [What works today](#what-works-today) and [Honest limits](#honest-limits).
 
 ---
 
@@ -62,12 +64,13 @@ The same twin can rebuild a road scene from one photo, then replay possible vers
 | **2. Physics scene** | Load the twin into three.js + Rapier so objects can be pushed, topple and fall (builds on Room Gravity Lab) | ✅ Works in `phase2/robot_safety_lab.html` (settle check on load) |
 | **3. Simulated robot** | A virtual pusher / arm that pokes, pushes or grabs objects in the twin | ✅ Virtual fingertip pusher (pushing only, no grasping yet) |
 | **4. Safety map** | Many virtual pushes per object → colour each object by risk | ✅ Safe / may tip / may fall / too heavy, with JSON + markdown export |
-| **5. Web app and write-up** | Upload a photo, see the twin and safety map, export a report; demo video and results | Planned |
+| **5. Web app and write-up** | Open a room twin in the browser, compare it with the photo, run gravity and robot tests, export a report; demo video and results | 🔨 Web simulator works (`docs/index.html`). The photo-to-3D step stays on Kaggle. Demo video and write-up still to do |
 
 ---
 
 ## What works today
 
+- **Web simulator (Phase 5).** [`docs/index.html`](docs/index.html), hosted at [srinixo.github.io/Photo-to-3D-Scene-Twin/](https://srinixo.github.io/Photo-to-3D-Scene-Twin/). One page that opens the Kaggle zip (or `room_scene.json`), shows the room in 3D, overlays the original photo from the photo's own camera position, changes gravity, tilts and shakes the room, and runs the robot push test with export. It also accepts `.glb` meshes. It has no server: files are read in the browser, and the photo-to-3D step runs on Kaggle because it needs a GPU. See [`docs/README.md`](docs/README.md).
 - **Phase 0 on Kaggle.** `phase0/phase0_kaggle.ipynb` ran end to end on a Kaggle T4 with the sample bus photo (Mask2Former segmentation, since SAM 3 was not enabled). It found the road, 1 bus and 5 people, estimated a camera height of 1.81 m, and wrote the splats, `scene.json` and a summary sheet. Weak spot: the bus is a large region to paint out, so the background behind it is smeared.
 - **Phase 1 room twin on Kaggle.** `phase1/room_twin_kaggle.ipynb` ran on a Kaggle T4 with a sample basement photo (NYU Depth V2) and wrote `room_scene.json`, a summary sheet and a 3D viewer (GPU peak about 2.6 GB). It also ran on one photo of a furnished room (4 furniture pieces, 9 objects). After that first run the shape fitting was improved and the sample twin rebuilt on CPU from the same depth and masks: the white wardrobe the segmentation called "wall" is now found from depth ([picture](phase1/results/sample_basement/wardrobe_found_from_depth.png)); boxes ignore wall and floor seen next to or through an object (chair backs, under tables) and use tighter depths for chairs, sofas and cushions; a sofa is a seat plus a back rest; the room ends at the nearest wall and things seen through a doorway are left out (the sample room went from 6.0 x 7.1 m to 4.4 x 3.6 m, flagged as unreliable because two sides have no visible wall); small things are put on what is under them (an "unseen support" box when nothing was detected); and overlaps are pushed apart and checked. Tests: `phase1/tests/` (synthetic rooms, CPU only). Objects are still rough boxes, not exact shapes. Results are in [`phase1/results/`](phase1/results).
 - **SAM 3D meshes notebook (not run yet).** `phase0/sam3d_meshes_kaggle.ipynb` is written to turn each detected object or person into a full 3D mesh with Meta SAM 3D, but it has not been run on a GPU yet.
@@ -121,6 +124,7 @@ Not tested yet: an own photo through Phase 0, the SAM 3D notebook, the simple ph
 | `phase1/results/sample_basement/` | Phase 1 evidence from the sample basement photo: `room_scene.json`, `summary.png`, depth and segmentation previews, `room_twin_viewer.html` |
 | `phase1/results/own_room_segmentation.png` | Phase 1 segmentation result on a second room photo (13 objects, screenshot only) |
 | `phase1/results/own_photo_room/` | Phase 1 `room_scene.json` and viewer from one own room photo (photo not included); `room_scene_repaired.json` has supports and overlaps fixed |
+| `docs/` | **Web simulator.** The page GitHub Pages serves, plus one sample photo. See [`docs/README.md`](docs/README.md) |
 | `phase2/robot_safety_lab.html` | **Phase 2–4.** Physics check, virtual pusher and safety map in one HTML file. See [`phase2/README.md`](phase2/README.md) |
 | `phase2/results/` | Example `safety_map.json` and `safety_report.md` for the sample living room and the basement twin |
 | `room-gravity/` | Room Gravity Lab (three.js + Rapier, single HTML file) and `room_to_scene.py`. See [`room-gravity/README.md`](room-gravity/README.md) |

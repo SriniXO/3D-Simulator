@@ -2,6 +2,11 @@
 
 One HTML file, no install, no build: `robot_safety_lab.html`.
 
+> The [web simulator](../docs/README.md) now includes this push test and is the version to use. It also corrects
+> one rule: here a tall object that tips over on the floor is counted as **May fall**, because the drop is
+> measured at its centre. The web simulator measures the lowest point, so it counts as **May tip**
+> (floor lamp in the sample living room: 4 may tip and 15 may fall, not 3 and 16).
+
 It loads a room twin (`room_scene.json` from Phase 1, or the hand-built sample room), checks that the
 twin sits still in the physics engine (Phase 2), then a **virtual robot fingertip** pushes every object
 from 4 or 8 sides (Phase 3) and each object gets a safety verdict, shown as a colour in 3D and in a
