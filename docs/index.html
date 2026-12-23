@@ -1222,8 +1222,9 @@ async function openFiles(fileList, name = null) {
     $('openError').textContent = err.message; $('openError').hidden = false;
     if (!$('dlg').open) $('dlg').showModal();
     $('openError').scrollIntoView({ block: 'nearest' });
+  } finally {   // also after a room opened, so that another one can be chosen
+    $('choose').disabled = false; $('file').value = '';
   }
-  $('choose').disabled = false; $('file').value = '';
 }
 function addRoom(title, sd, sceneAssets, replace) {
   if (replace) { const r = ROOMS[$('sceneSel').value]; r.assets = sceneAssets; assets = r.assets; }
