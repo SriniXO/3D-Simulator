@@ -603,7 +603,7 @@ def place_on_supports(dyn, furniture, notes, log, walls=()):
             tops = (list(f.get("boards", [])) + [t0]) if f["kind"] == "shelf" else [t0]
             out += [(t, f, f["label"]) for t in tops]
         for p in placed:
-            if p["shape"] != "sphere":
+            if p["shape"] != "sphere" and p.get("class") != "soft":      # cloth and cushions carry nothing
                 out.append((p["position"][1] + obj_dims(p)[1], p, p["label"]))
         return out
 

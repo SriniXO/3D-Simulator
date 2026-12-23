@@ -37,6 +37,8 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 - `OBJ_MAX_ACTORS` is now 6, so that small items such as a laptop and a bottle get real meshes. Not run yet.
 - SAM 3D Body (people) and the notebook's bus sample have never been run.
 - The Kaggle notebook lost mesh colours when it simplified a mesh. Fixed 2026-12-23, checked outside Kaggle only.
+- SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `phase1/seg_indoor_stage.py`). `cloth` was added for a
+  sheet (2026-12-23) and checked on three photos on the PC, not on Kaggle.
 - Mass and friction are guesses per object type (`CLASSES` in `phase1/room_twin.py`), so "too heavy" is a guess too.
 
 ## What's next

@@ -32,7 +32,7 @@ SAM3_PROMPTS = {
     "trash can": "trash can", "bottle": "bottle", "cup": "cup", "mug": "cup", "vase": "vase",
     "book": "book", "lamp": "lamp", "potted plant": "plant", "laptop": "laptop",
     "computer monitor": "monitor", "television": "monitor", "pillow": "soft", "cushion": "soft",
-    "clock": "clock", "fan": "fan", "ball": "ball", "microwave": "microwave", "toy": "soft",
+    "clock": "clock", "fan": "fan", "ball": "ball", "microwave": "microwave", "toy": "soft", "cloth": "soft",
 }
 
 # ADE20K label (first name before ',' or ';', lower-case) -> canonical class.
@@ -207,7 +207,7 @@ min_px = max(80, int(0.0002 * W * H))
 cands = sorted((f for f in found if f["class"] not in SEM), key=lambda f: (-f["score"], -f["mask"].sum()))
 for f in cands:
     m = f["mask"]
-    if m.sum() < min_px:
+    if m.sum() < min_px * (5 if f["raw"] == "cloth" else 1):      # "cloth" also finds scraps
         continue
     # a bigger mask that swallows an object we already have (the whole wardrobe vs. its upper doors):
     # same thing, so grow that object instead of adding a second one
