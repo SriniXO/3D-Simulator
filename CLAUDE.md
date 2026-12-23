@@ -23,7 +23,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 | Helper, Kaggle | `helper/` | Backup for PCs without an NVIDIA GPU. Tested with a stand-in; sign-in, upload and starting the notebook worked on the owner's PC. A finished run is not confirmed. |
 | Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
 | Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s with Mask2Former, 44 s with SAM 3 (`--finder sam3`). `--desk` is for desk close-ups. Used by the photo button. |
-| SAM 3D on own GPU | `local-gpu/sam3d/` | Works on the same PC in WSL2: about 1 min per object, 2.5 to 4.7 GB. Checked on two photos (2026-12-23). Used by the photo button. |
+| SAM 3D on own GPU | `local-gpu/sam3d/` | Works on the same PC in WSL2: about 1 min per object (2.5 min for a backpack), 2.5 to 4.7 GB. If the mesh step doesn't fit on the GPU, it runs again in normal RAM (`decode_mesh_in_ram` in `lowmem.py`; one backpack so far). Checked on four photos (2026-12-23). Used by the photo button. |
 | Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
 | SAM 3D meshes | `phase0/sam3d_meshes_kaggle.ipynb` | Objects ran on a Kaggle T4, by hand. Not part of the photo button yet. |
 | Street photo | `phase0/phase0_kaggle.ipynb` | Kept only because the SAM 3D notebook runs it when no room is attached. |

@@ -4,9 +4,10 @@ Nothing about the maths changes, only what sits on the GPU and when:
 * each part (image encoder, shape model, detail model, mesh decoder) is loaded, used and freed on its own;
 * the layers autocast would run in fp16 anyway are stored in fp16, so half the size with the same result;
 * Meta's dense attention mask is replaced (as in the Kaggle notebook);
-* the surface is extracted only where there is an object, not on the full 256^3 grid.
+* the surface is extracted only where there is an object, not on the full 256^3 grid;
+* if a crumpled thing such as a bag still doesn't fit, its last step runs again with the big parts in normal memory.
 """
-import gc, importlib, os, time, types
+import gc, importlib, os, resource, time, types
 from pathlib import Path
 
 os.environ.setdefault("LIDRA_SKIP_INIT", "true")
@@ -20,6 +21,8 @@ from omegaconf import OmegaConf
 from hydra.utils import instantiate
 import sam3d_objects  # noqa: F401
 from sam3d_objects.pipeline.inference_pipeline_pointmap import InferencePipelinePointMap
+from sam3d_objects.model.backbone.tdfy_dit.models.structured_latent_vae.base import SparseTransformerBase
+from sam3d_objects.model.backbone.tdfy_dit.modules.sparse import SparseTensor
 from sam3d_objects.model.backbone.tdfy_dit.representations.mesh import cube2mesh as c2m
 from sam3d_objects.model.backbone.tdfy_dit.representations.mesh.utils_cube import cube_corners, sparse_cube2verts
 
@@ -74,12 +77,43 @@ def _case_id_sparse(self, occ_fx8, surf_cubes, res):
     return case_ids
 
 
+def _unique_pairs(x, dim=None, **kw):
+    """torch.unique for the CPU. Pairs of numbers are packed into one number each: same order, but seconds, not minutes."""
+    if dim != 0 or x.ndim != 2 or x.shape[1] != 2:
+        return _torch_unique(x, dim=dim, **kw)
+    n = int(x.max()) + 1
+    out = _torch_unique(x[:, 0].long() * n + x[:, 1], **kw)
+    ids, *rest = out if isinstance(out, tuple) else (out,)
+    pairs = torch.stack([ids // n, ids % n], 1)
+    return (pairs, *rest) if rest else pairs
+
+
+_torch_unique = torch.unique
+
+
+def _mean_at_corners(coords, sdf, deform, color, rv):
+    """sparse_cube2verts for the CPU: sorts one number per corner instead of rows, and adds up one corner at a time."""
+    corners = cube_corners.to(coords)
+    ids = ((coords[:, None, 0] + corners[None, :, 0]) * rv + coords[:, None, 1] + corners[None, :, 1]) * rv \
+        + coords[:, None, 2] + corners[None, :, 2]
+    vid, at = torch.unique(ids, return_inverse=True)
+    del ids
+    total, n = torch.zeros(len(vid), 4 + color.shape[-1]), torch.zeros(len(vid), 1)
+    for c in range(8):
+        total.index_add_(0, at[:, c], torch.cat([sdf[:, c], deform[:, c], color[:, c]], -1).float())
+        n.index_add_(0, at[:, c], torch.ones(len(at), 1))
+    return torch.stack([vid // rv**2, vid // rv % rv, vid % rv], 1), total.div_(n)
+
+
 def sparse_extract(self, cubefeats, training=False):
     """Same mesh as SparseFeatures2Mesh.__call__, without its dense 256^3 grids (about 4 GB)."""
     res, rv = self.res, self.res + 1
     coords, feats = cubefeats.coords[:, 1:].long(), cubefeats.feats
     sdf, deform, color, weights = [self.get_layout(feats, n) for n in ("sdf", "deform", "color", "weights")]
-    v_pos, v_attrs, _ = sparse_cube2verts(coords, torch.cat([sdf + self.sdf_bias, deform, color], -1), training=False)
+    if feats.is_cuda:
+        v_pos, v_attrs, _ = sparse_cube2verts(coords, torch.cat([sdf + self.sdf_bias, deform, color], -1), training=False)
+    else:
+        v_pos, v_attrs = _mean_at_corners(coords, sdf + self.sdf_bias, deform, color, rv)
     del sdf, deform, color
     vid = (v_pos[:, 0] * rv + v_pos[:, 1]) * rv + v_pos[:, 2]              # sorted, because unique() sorts
     corners = cube_corners.to(coords)
@@ -122,6 +156,54 @@ def patch_extractor():
     c2m.construct_dense_grid = lambda res, device="cuda": (torch.zeros(0), torch.zeros(0))
 
 
+# ---------------------------------------------------------------- the mesh decoder for objects that do not fit
+def warm_up(dec):
+    """The sparse convolutions try out many GPU kernels on the first object they see and keep the fastest. On a big object
+    that takes minutes, so let them choose on a tiny block. The choice is kept for the rest of the run."""
+    g = torch.stack(torch.meshgrid(*[torch.arange(28, 36)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    xyz = torch.cat([torch.zeros(len(g), 1, dtype=torch.long), g], 1).int().cuda()
+    with torch.no_grad():
+        h = SparseTransformerBase.forward(dec, SparseTensor(coords=xyz, feats=torch.randn(len(g), dec.in_channels).cuda()))
+        for block in dec.upsample:
+            h = block(h)
+
+
+def decode_mesh_in_ram(dec, slat):
+    """Same steps as SLatMeshDecoder.forward. The last upsampling keeps one branch on the GPU at a time, and the surface
+    is extracted on the CPU. Slower, so it is only used after the normal way ran out of memory."""
+    h = SparseTransformerBase.forward(dec, slat)
+    first, last = dec.upsample
+    h = first(h)
+    torch.cuda.empty_cache()
+    skip = last.skip_connection(last.sub(h)).feats.cpu()
+    torch.cuda.empty_cache()
+    h = last.sub(last.act_layers(h))
+    for layer in last.out_layers:
+        h = layer(h)
+        torch.cuda.empty_cache()
+    coords, feats = h.coords.cpu(), h.feats.cpu()
+    del h
+    feats += skip
+    del skip
+    torch.cuda.empty_cache()
+    lin = dec.out_layer
+    feats = torch.cat([torch.nn.functional.linear(f.cuda().to(slat.dtype), lin.weight, lin.bias).cpu()
+                       for f in feats.split(200_000)])
+    ex = dec.mesh_extractor
+    for part in (ex, ex.mesh_extractor):
+        part.device = "cpu"
+        for k, v in vars(part).items():
+            if torch.is_tensor(v):
+                setattr(part, k, v.cpu())
+    torch.cuda.empty_cache()
+    torch.unique = _unique_pairs
+    try:
+        with torch.device("cpu"):              # the pipeline makes new tensors on the GPU by default
+            return [ex(types.SimpleNamespace(coords=coords, feats=feats), training=False)]
+    finally:
+        torch.unique = _torch_unique
+
+
 # ---------------------------------------------------------------- staged pipeline
 def gb(x):
     return x / 2**30
@@ -145,7 +227,7 @@ class LowMemPipeline(InferencePipelinePointMap):
         self.pose_decoder = self.init_pose_decoder(None, cfg.pose_decoder_name)
         self.ss_preprocessor, self.slat_preprocessor = instantiate(cfg.ss_preprocessor), instantiate(cfg.slat_preprocessor)
         self.slat_mean, self.slat_std = torch.tensor(list(cfg.slat_mean)).cuda(), torch.tensor(list(cfg.slat_std)).cuda()
-        self.models, self.condition_embedders = {}, {}
+        self.models, self.condition_embedders, self.warm = {}, {}, False
 
     def load(self, name):
         t = time.time()
@@ -202,9 +284,23 @@ class LowMemPipeline(InferencePipelinePointMap):
     def decode_slat(self, slat, formats):
         def go():
             self.models = {"slat_decoder_mesh": self.load("mesh_dec")}
+            if not self.warm:
+                warm_up(self.models["slat_decoder_mesh"])
+                self.warm = True
             return InferencePipelinePointMap.decode_slat(self, slat, ["mesh"])
-        r = self.stage("mesh_dec", go)
-        self.free()
+        try:
+            r = self.stage("mesh_dec", go)
+        except torch.cuda.OutOfMemoryError:
+            r = None
+        self.free()                                # outside the except block, which still holds the failed tensors
+        if r is None:
+            print("  does not fit on the GPU: doing the last step in normal memory", flush=True)
+            def slow():
+                with torch.no_grad():
+                    return {"mesh": decode_mesh_in_ram(self.load("mesh_dec"), slat)}
+            r = self.stage("mesh_dec_ram", slow)
+            self.stats["ram_peak_gb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 2)
+            self.free()
         return r
 
     def postprocess_slat_output(self, outputs, *a, **k):
