@@ -1,0 +1,20 @@
+# Everything for this project on a Windows PC with an NVIDIA GPU, in one Python 3.12 environment:
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# Only want the simulator and photo button? helper/requirements.txt is enough.
+#
+# Not included, because pip can't install them from here:
+#   - Depth Anything 3, needed by local-gpu/make_room.py. local-gpu/setup.ps1 installs it without its own
+#     dependencies.
+#   - SAM 3D Objects, which runs in WSL. See local-gpu/sam3d/README.md.
+
+# PyTorch for CUDA 12.8, which RTX 50-series cards need.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.8.0+cu128
+torchvision==0.23.0+cu128
+
+# Simulator and photo button
+-r helper/requirements.txt
+
+# Rooms on your own GPU
+-r local-gpu/requirements.txt
