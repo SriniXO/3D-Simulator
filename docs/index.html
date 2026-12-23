@@ -1458,7 +1458,9 @@ function pick(e) {
   const b = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  let o = ray.intersectObjects(live.items.map((i) => i.mesh), true)[0]?.object;
+  // Only what is drawn as a surface counts. The hidden physics outlines are lines, and three.js accepts a line up to
+  // 1 m from the pointer, which picked the wrong object.
+  let o = ray.intersectObjects(live.items.map((i) => i.mesh), true).find((h) => h.object.isMesh)?.object;
   while (o && !o.userData.item) o = o.parent;
   return o?.userData.item ?? null;
 }
