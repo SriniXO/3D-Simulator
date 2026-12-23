@@ -217,7 +217,9 @@ class GpuTest(unittest.TestCase):
         self.assertNotIn("tidy", gpu.seen)
 
     def test_one_failed_shape_is_named(self):
-        self.assertIn("coffee table", self.run_photo(fail="coffee_table")[2]["note"])
+        gpu, _, job, _ = self.run_photo(fail="coffee_table")
+        self.assertIn("coffee table", job["note"])
+        self.assertNotIn("tidy", gpu.seen)   # the log says why
 
     def test_without_sam3d_or_without_objects(self):
         self.assertIn("simple shapes", self.run_photo(shapes=False)[2]["note"])

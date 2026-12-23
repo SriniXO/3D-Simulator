@@ -492,13 +492,13 @@ class GpuJobs(Jobs):
                 try:
                     shapes = self.gpu.make_shapes(room, progress.line)
                     if progress.failed:
-                        note = f"No real shape for: {', '.join(progress.failed)}. They stay simple shapes."
+                        note = f"No real shape for: {', '.join(progress.failed)}. Simple shapes are used there."
                 except UserError as err:   # a room with simple shapes is better than none
                     note = f"The room is ready, but SAM 3D could not make the real shapes ({err})."
             self._set(stage="packing", note="")
             self._keep(pack(room, shapes))
         self._set(stage="done", segmentation=check_room(self.rooms / f"{self.job['id']}.zip"), note=note, finished=time.time())
-        if shapes or not self.shapes:   # after a problem, keep the files so that it can be looked into
+        if not note or not self.shapes:   # after a problem, keep the files so that it can be looked into
             self.gpu.tidy(room)
         print("Room ready.", note)
 

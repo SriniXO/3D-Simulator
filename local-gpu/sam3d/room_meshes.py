@@ -40,7 +40,8 @@ P[sky | ~np.isfinite(Z) | (Z <= 0.1)] = np.nan
 pointmap = torch.from_numpy(P * np.array([-1, -1, 1], np.float32))      # PyTorch3D camera frame
 
 labels = set(filter(None, a.labels.split(",")))
-todo = sorted((x for x in scene["actors"] if (not labels or x["label"] in labels) and x["pixels"] >= a.min_pixels),
+one_each = {x["id"]: x for x in reversed(scene["actors"])}.values()      # a sofa and its back are one object in the photo
+todo = sorted((x for x in one_each if (not labels or x["label"] in labels) and x["pixels"] >= a.min_pixels),
               key=lambda x: -x["pixels"])[: a.max_actors]
 print("in the room:", [(x["id"], x["label"], x["pixels"]) for x in scene["actors"]])
 print("to do:", [(x["id"], x["label"]) for x in todo], flush=True)
