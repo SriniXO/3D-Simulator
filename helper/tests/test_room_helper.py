@@ -19,7 +19,7 @@ JPG = b"\xff\xd8\xff\xe0" + b"0" * 2000
 def room_zip(segmentation="sam3"):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
-        z.writestr("room_scene.json", json.dumps({"room": {}, "objects": [], "twin": {"source": {"segmentation": segmentation}}}))
+        z.writestr(zipfile.ZipInfo("room_scene.json"), json.dumps({"room": {}, "objects": [], "twin": {"source": {"segmentation": segmentation}}}))
     return b.getvalue()
 
 
@@ -59,8 +59,9 @@ class FakeKaggle:
 def finish(jobs, seconds=5):
     end = time.time() + seconds
     while time.time() < end:
-        if jobs.job["stage"] not in rh.ACTIVE:
-            return jobs.job
+        with jobs.lock:                 # held until job.json is written too
+            if jobs.job["stage"] not in rh.ACTIVE:
+                return jobs.job
         time.sleep(0.01)
     raise AssertionError(f"still {jobs.job}")
 
@@ -141,6 +142,8 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(ask("GET", "/../helper/room_helper.py")[0], 404)
         self.assertEqual(ask("GET", "/api/rooms/..%2Fjob.zip")[0], 404)
         self.assertEqual(ask("POST", "/api/photo", JPG, Origin=me)[0], 404)
+        big = ask("POST", "/api/photo", b"0" * (rh.MAX_PHOTO + 1), Origin=me, X_Room_Helper="1")
+        self.assertEqual((big[0], b"40 MB" in big[1]), (400, True))          # the reason must reach the page
         self.assertEqual(ask("POST", "/api/photo", b"text", Origin=me, X_Room_Helper="1")[0], 400)
         self.assertEqual(ask("POST", "/api/photo", JPG, Origin=me, X_Room_Helper="1")[0], 200)
         job = finish(H.jobs)
@@ -205,6 +208,9 @@ class GpuTest(unittest.TestCase):
         gpu, jobs, job, notes = self.run_photo(desk=True)
         self.assertEqual((job["stage"], job["mode"], job["segmentation"], job["note"]), ("done", "gpu", "sam3", ""))
         self.assertEqual(self.files(job), {"room_scene.json", "image.png", "scene_meshes.json", "meshes/actor_01_chair.glb"})
+        end = time.time() + 5
+        while "tidy" not in gpu.seen and time.time() < end:      # it tidies up just after saying "done"
+            time.sleep(0.01)
         self.assertEqual(gpu.seen, [(JPG, True), "tidy"])
         self.assertIn("Object 2 of 2: coffee table", notes)
         self.assertEqual(jobs.list_rooms(), [job["id"]])

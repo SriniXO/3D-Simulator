@@ -601,26 +601,39 @@ class Handler(SimpleHTTPRequestHandler):
         else:
             super().do_GET()
 
+    def _refuse(self, text, code, left):
+        """Say no to a photo. Windows can drop the answer if part of the photo is still unread, so read it away first."""
+        self.connection.settimeout(5)
+        left = min(left, 3 * MAX_PHOTO)
+        try:
+            while left > 0 and (part := self.rfile.read(min(left, 1 << 20))):
+                left -= len(part)
+        except OSError:
+            pass
+        self._json({"error": text}, code)
+
     def do_POST(self):
         self.close_connection = True
+        length = self.headers.get("Content-Length") or "0"
+        left = int(length) if length.isdecimal() else 0
         if not self._allowed():
             return
         # A custom header can't be sent by a plain form on another site.
         if self.path != "/api/photo" or self.headers.get("X-Room-Helper") != "1":
-            return self._json({"error": "Not found."}, 404)
+            return self._refuse("Not found.", 404, left)
         try:
             if not self.jobs:
                 raise UserError(self.problem or "Kaggle is not connected.")
             size = int(self.headers.get("Content-Length") or 0)
             if not 0 < size <= MAX_PHOTO:
                 raise UserError("The photo must be smaller than 40 MB.")
-            data = self.rfile.read(size)
+            data, left = self.rfile.read(size), 0
             if len(data) != size:
                 raise UserError("The photo did not arrive completely. Try again.")
             self.jobs.add(data, desk=self.headers.get("X-Desk") == "1")
             self._json({"job": self.jobs.public()})
         except (UserError, ValueError) as err:
-            self._json({"error": str(err)}, 400)
+            self._refuse(str(err), 400, left)
 
 
 class Server(ThreadingHTTPServer):
