@@ -1,7 +1,22 @@
-# Helper: photo to 3D room through your Kaggle account
+# Helper: photo to 3D room
 
-`Start simulator.bat` starts `room_helper.py`. It opens the simulator at http://127.0.0.1:8765 and does the Kaggle work
-for the **Add a photo** button. Only this PC can reach it, and it refuses requests from other websites.
+`Start simulator.bat` starts `room_helper.py`. It opens the simulator at http://127.0.0.1:8765 and does the work for the
+**Add a photo** button. Only this PC can reach it, and it refuses requests from other websites.
+
+It uses your own GPU when `local-gpu/` is set up (see [`local-gpu/README.md`](../local-gpu/README.md)), and Kaggle when it
+is not. To use Kaggle anyway, start it with `"Start simulator.bat" --kaggle`.
+
+## What it does on your own GPU
+
+- Runs `local-gpu/make_room.py`, with SAM 3 if it is set up and Mask2Former if not. The photo never leaves the PC.
+- Runs `local-gpu/sam3d/` in WSL to give up to 12 objects, biggest first, their real shapes. If that is not set up or
+  fails, you still get the room with simple shapes, and the page says why.
+- Puts one zip in `inputs/rooms/`, which git ignores, and removes its working files from `local-gpu/runs/`. After a
+  problem it keeps them, with the messages in `log.txt` in the folder ending in `_shapes`.
+- Tick **Close-up of a desk top** for a photo with no floor in it.
+
+Closing the browser tab is fine. Closing the black window stops the room, so add the photo again. The helper keeps
+Windows from going to sleep while it works, but closing the lid can still stop it.
 
 ## What it does on Kaggle
 
@@ -34,4 +49,4 @@ The helper uses the sign-in Kaggle's own tool keeps in the `.kaggle` folder of y
 
 ## Tests
 
-`python helper/tests/test_room_helper.py` uses a stand-in for Kaggle and needs no account or packages.
+`python helper/tests/test_room_helper.py` uses stand-ins for Kaggle and for the GPU scripts and needs no account or packages.

@@ -1,6 +1,12 @@
 @echo off
 title Room Twin Simulator
 cd /d "%~dp0"
+if "%~1"=="--kaggle" goto kaggle
+if not exist "local-gpu\.venv\Scripts\python.exe" goto kaggle
+"local-gpu\.venv\Scripts\python.exe" helper\room_helper.py
+pause
+exit /b
+:kaggle
 if exist ".venv\Scripts\python.exe" goto install
 echo First start: setting up. This takes a minute or two.
 py -3 -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>nul && py -3 -m venv .venv
@@ -22,5 +28,5 @@ if errorlevel 1 (
   exit /b 1
 )
 :run
-".venv\Scripts\python.exe" helper\room_helper.py
+".venv\Scripts\python.exe" helper\room_helper.py %*
 pause

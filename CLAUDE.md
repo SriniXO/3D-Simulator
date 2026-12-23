@@ -9,18 +9,21 @@ One photo of a room in, a simple 3D room out. The current focus is **only this f
 take a photo → add it in the web simulator → see the 3D room. `README.md` has the full description.
 
 1. `Start simulator.bat` runs `helper/room_helper.py` on the owner's PC. It serves `docs/` on 127.0.0.1:8765 and adds `/api`.
-2. The page posts the photo. The helper uploads it to a private Kaggle dataset, pushes `phase1/room_twin_kaggle.ipynb` as
-   a private notebook with `SOURCE` and `INPUT_IMAGE` filled in, polls that version, and saves the zip in `inputs/rooms/`.
+2. The page posts the photo. If `local-gpu/.venv` exists, the helper (`GpuJobs`) runs `local-gpu/make_room.py` and then
+   `local-gpu/sam3d/run.sh` in WSL, and saves one zip in `inputs/rooms/`. Otherwise, or with `--kaggle` (`Jobs`), it
+   uploads the photo to a private Kaggle dataset and pushes `phase1/room_twin_kaggle.ipynb` as a private notebook. Own GPU
+   instead of Kaggle is the owner's decision (2026-12-23).
 3. The page opens the zip. `room_scene.json` in it joins the two halves.
 
 ## Status
 
 | Part | Where | Status |
 |---|---|---|
-| Helper | `helper/` | Tested with a stand-in for Kaggle. On the owner's Windows PC, sign-in, upload and starting the notebook worked (2026-12-22); a finished run is not confirmed. |
+| Helper, own GPU | `helper/` | Works on the owner's PC through the real button: photo to opened room with 6 SAM 3D shapes in 9.5 min (2026-12-23). The desk box and the no-SAM-3D case were checked with stand-ins only. |
+| Helper, Kaggle | `helper/` | Backup for PCs without an NVIDIA GPU. Tested with a stand-in; sign-in, upload and starting the notebook worked on the owner's PC. A finished run is not confirmed. |
 | Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
-| Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s with Mask2Former, 44 s with SAM 3 (`--finder sam3`). `--desk` is for desk close-ups. Not part of the photo button yet. |
-| SAM 3D on own GPU | `local-gpu/sam3d/` | Works on the same PC in WSL2, run by hand: about 1 min per object, 2.5 to 4.7 GB. Checked on two photos (2026-12-23). Not part of the photo button yet. |
+| Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s with Mask2Former, 44 s with SAM 3 (`--finder sam3`). `--desk` is for desk close-ups. Used by the photo button. |
+| SAM 3D on own GPU | `local-gpu/sam3d/` | Works on the same PC in WSL2: about 1 min per object, 2.5 to 4.7 GB. Checked on two photos (2026-12-23). Used by the photo button. |
 | Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
 | SAM 3D meshes | `phase0/sam3d_meshes_kaggle.ipynb` | Objects ran on a Kaggle T4, by hand. Not part of the photo button yet. |
 | Street photo | `phase0/phase0_kaggle.ipynb` | Kept only because the SAM 3D notebook runs it when no room is attached. |
@@ -38,12 +41,8 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 
 ## What's next
 
-1. Confirm that a real run of the photo button finishes and the room opens.
-2. Find out if a ticked `HF_TOKEN` secret survives a run started through the Kaggle API. `kernels push` has no field for
-   secrets. If it does not, one option is a private notebook, run once by hand, that saves the SAM 3 weights as its
-   output, which the helper then attaches (`kernel_sources`). Never put the token in a notebook or dataset.
-3. Add SAM 3D meshes to the same flow.
-4. Demo video and write-up.
+1. Demo video and write-up.
+2. Better match for thin or partly hidden objects (table, watch, notebook).
 
 ## Running things
 
@@ -85,6 +84,8 @@ on the PC without asking, and keep it awake during them.
   the SAM 3D notebook.
 - **Room coordinates:** metres, y up, floor at y = 0, room centred on x = z = 0, camera looks towards −z. A position
   is the bottom centre of the item.
+- **The helper reads the scripts' output:** the `zip:` line of `make_room.py`, and `to do:`, `<label> {"id"...}` and
+  `RUN_DONE` of `sam3d/room_meshes.py`. Keep those lines.
 - **The helper edits the notebook's Settings cell** by matching `SOURCE = "..."` and `INPUT_IMAGE = "..."`. Keep those
   two lines in that form.
 - **`room_scene.json` is shared** by the notebooks and `docs/`. Add keys if needed, but

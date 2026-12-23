@@ -214,21 +214,22 @@
 <dialog id="addDlg" aria-labelledby="addTitle">
   <h2 id="addTitle">Turn a photo into a 3D room</h2>
   <div id="addReady" hidden>
-    <p>Your photo goes to a private notebook on your own Kaggle account. The 3D room opens here when it is ready, usually after 15 to 25 minutes.</p>
+    <p id="addHow"></p>
     <div class="target">
       <img id="preview" alt="The photo you chose" hidden />
       <button class="btn main" id="choosePhoto">Choose a photo</button>
       <p class="note" style="margin:10px 0 0">JPG, PNG or WebP. You can also drag it onto the page.</p>
     </div>
     <p class="note">Best results: stand in a corner or doorway, hold the phone level at chest height, and get some floor and a wall in the picture. Use the original photo, because WhatsApp removes the lens data that gives the right size.</p>
+    <label id="deskBox" class="note" hidden><input type="checkbox" id="desk" /> Close-up of a desk top, with no floor in the picture</label>
     <p class="note" id="hours"></p>
   </div>
   <div id="addOff" hidden>
-    <p>Turning a photo into 3D works when you start the simulator on your own PC, because it uses your private Kaggle sign-in.</p>
+    <p>Turning a photo into 3D works when you start the simulator on your own PC, because it uses your own graphics card. The photo then stays on your PC. This public page can only show rooms.</p>
     <ol>
-      <li><a href="https://github.com/SriniXO/3d-simulator" target="_blank" rel="noopener">Get the project from GitHub</a> and unzip it.</li>
-      <li>Double-click <b>Start simulator.bat</b> in the project folder.</li>
-      <li>Sign in to Kaggle when it asks. The simulator then opens by itself, with this button working.</li>
+      <li><a href="https://github.com/SriniXO/Photo-to-3D-Scene-Twin" target="_blank" rel="noopener">Get the project from GitHub</a> and unzip it.</li>
+      <li>With an NVIDIA graphics card, set it up once as described in <b>local-gpu/README.md</b>. Without one, the simulator uses a free Kaggle account and asks you to sign in.</li>
+      <li>Double-click <b>Start simulator.bat</b> in the project folder. The simulator opens by itself, with this button working.</li>
     </ol>
   </div>
   <div class="error" id="addError" role="alert" hidden></div>
@@ -238,10 +239,10 @@
 
 <dialog id="dlg" aria-labelledby="dlgTitle">
   <h2 id="dlgTitle">Open a room file</h2>
-  <p>Open a room you made earlier: the <b>room_twin</b> zip from Kaggle.</p>
+  <p>Open a room you made earlier: the room's zip file. Don't unzip it.</p>
   <div class="target">
     <button class="btn main" id="choose">Choose files</button>
-    <p class="note" style="margin:10px 0 0">The Kaggle zip, or room_scene.json. You can add the photo and .glb meshes at the same time. You can also drag them onto the page.</p>
+    <p class="note" style="margin:10px 0 0">The room zip, or room_scene.json. You can add the photo and .glb meshes at the same time. You can also drag them onto the page.</p>
   </div>
   <input type="file" id="file" multiple hidden accept=".json,.zip,.glb,.jpg,.jpeg,.png,.webp" />
   <div class="error" id="openError" role="alert" hidden></div>
@@ -420,7 +421,7 @@ function readMeshIndex(raw) {
     const f = a?.mesh?.file, label = a?.room_label ?? a?.label;
     if (typeof f !== 'string' || label == null || a.mesh.source === 'box_proxy') continue;
     const p = a.mesh.position_world, at = Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null;
-    m.set(slug(label), { file: fileSlug(f), at });
+    m.set(slug(label), { file: fileSlug(f), at, of: a.position_world });
   }
   return m;
 }
@@ -1139,9 +1140,9 @@ $('photo').addEventListener('error', () => { assets.photo = null; $('photo').hid
 // ---------- Opening files ----------
 // Check a room file and fill in what is missing, so a bad file gives a clear message instead of a broken room.
 function readScene(raw) {
-  if (raw && Array.isArray(raw.actors)) throw new Error('This is a street scene from Phase 0. The simulator opens rooms: use room_scene.json from the Phase 1 room notebook.');
+  if (raw && Array.isArray(raw.actors)) throw new Error('This is a street scene from Phase 0. The simulator opens rooms: choose the room zip or room_scene.json.');
   if (raw?.format === 'safety_map/v1') throw new Error('This is a saved test result, not a room. Open the room_scene.json it was made from.');
-  if (!raw || !Array.isArray(raw.objects)) throw new Error('This file has no "objects" list, so it is not a room file. Look for room_scene.json in the Kaggle output.');
+  if (!raw || !Array.isArray(raw.objects)) throw new Error('This is not a room file. Choose the whole room zip, without unzipping it, or the file named room_scene.json.');
   const num = (x) => typeof x === 'number' && Number.isFinite(x);
   const vec = (v, n) => Array.isArray(v) && v.length >= n && v.slice(0, n).every(num);
   const DIMS = { sphere: 1, cylinder: 2 };   // sphere: diameter; cylinder: diameter, height; box: width, height, depth
@@ -1160,6 +1161,11 @@ function readScene(raw) {
   const room = { ...r, width: ok(r.width) ? r.width : reach(0), depth: ok(r.depth) ? r.depth : reach(2), height: ok(r.height) ? r.height : 2.6 };
   return { ...raw, room, objects, furniture };
 }
+// Do these SAM 3D shapes belong to this room? Same object in the same place; "chair 1" alone is in many rooms.
+const shapesFit = (placements, sd) => [...sd.objects, ...sd.furniture].some((o) => {
+  const at = placements.get(slug(o.label))?.of;
+  return at && at.every((v, i) => Math.abs(v - o.position[i]) < 0.02);
+});
 const baseName = (n) => n.split(/[\\/]/).pop();
 const IMG = /\.(jpe?g|png|webp)$/i;
 async function openFiles(fileList, name = null) {
@@ -1173,13 +1179,13 @@ async function openFiles(fileList, name = null) {
       if (/\.zip$/i.test(f.name)) {
         let inside;
         try { inside = unzipSync(data, { filter: (e) => /(\.json|\.glb|(^|\/)image\.(png|jpe?g))$/i.test(e.name) && e.originalSize < 2e8 }); }
-        catch { throw new Error(`${f.name} could not be unzipped. Download it from Kaggle again.`); }
+        catch { throw new Error(`${f.name} could not be unzipped. The file may be damaged or not fully downloaded.`); }
         for (const [name, d] of Object.entries(inside)) got.push({ name, data: d, from: f.name });
       } else got.push({ name: f.name, data });
     }
     let placements = null;   // SAM 3D scene_meshes.json, if any
     for (const f of got.filter((f) => /\.json$/i.test(f.name))) {
-      try { const idx = readMeshIndex(JSON.parse(new TextDecoder().decode(f.data))); if (idx) { placements = new Map([...(placements ?? []), ...idx]); f.meshIndex = true; } } catch { /* not a mesh index */ }
+      try { const j = JSON.parse(new TextDecoder().decode(f.data)), idx = readMeshIndex(j); if (Array.isArray(j?.results) && !j.objects) f.meshIndex = true; if (idx) { placements = new Map([...(placements ?? []), ...idx]); f.meshIndex = true; } } catch { /* not a mesh index */ }
     }
     const jsons = got.filter((f) => /\.json$/i.test(f.name) && !f.meshIndex).sort((a, b) => (baseName(b.name) === 'room_scene.json') - (baseName(a.name) === 'room_scene.json') || a.name.length - b.name.length);
     const glbs = got.filter((f) => /\.glb$/i.test(f.name)), img = got.find((f) => IMG.test(f.name));
@@ -1194,9 +1200,10 @@ async function openFiles(fileList, name = null) {
       if (!sd) throw firstErr;
       sceneAssets = { meshes: new Map(), photo: null, placements: null };
     } else if (glbs.length || img || placements) {   // extra files for the room that is already open
+      if (placements && !shapesFit(placements, currentScene)) throw new Error('This file has only the 3D shapes, not the room they belong to. Choose the complete room zip, or choose the room zip and this file together.');
       sd = currentScene; title = $('sceneSel').selectedOptions[0].textContent;
       sceneAssets = { meshes: new Map(assets.meshes), photo: assets.photo, placements: assets.placements };
-    } else throw new Error(fileList.length ? 'No room file found. Choose the Kaggle zip or room_scene.json.' : 'No file was dropped.');
+    } else throw new Error(fileList.length ? 'No room file found. Choose the room zip or room_scene.json.' : 'No file was dropped.');
     if (placements) sceneAssets.placements = new Map([...(sceneAssets.placements ?? []), ...placements]);
     if (img) sceneAssets.photo = URL.createObjectURL(new Blob([img.data]));
     for (const g of glbs) {
@@ -1244,8 +1251,10 @@ $('sceneSel').addEventListener('change', (e) => {
 // ---------- Photo to 3D, through the helper on this computer ----------
 // "Start simulator.bat" serves this page from 127.0.0.1 and adds /api. The public page has no helper.
 let helper = null, photo = null, watching = null, polling = false;
-const STEPS = [['uploading', 'Sending the photo to Kaggle'], ['starting', 'Starting the notebook'], ['queued', 'Waiting for a Kaggle GPU'], ['running', 'Building the 3D room'], ['downloading', 'Getting the room back']];
-const isActive = (job) => !!job && STEPS.some(([k]) => k === job.stage);
+const STEPS_GPU = [['measuring', 'Measuring the room and finding objects'], ['shaping', 'Making the real 3D shapes'], ['packing', 'Putting the room together']];
+const STEPS_KAGGLE = [['uploading', 'Sending the photo to Kaggle'], ['starting', 'Starting the notebook'], ['queued', 'Waiting for a Kaggle GPU'], ['running', 'Building the 3D room'], ['downloading', 'Getting the room back']];
+const stepsOf = (job) => job.mode !== 'gpu' ? STEPS_KAGGLE : STEPS_GPU.filter(([k]) => k !== 'shaping' || job.shapes);
+const isActive = (job) => !!job && stepsOf(job).some(([k]) => k === job.stage);
 const roomTitle = (id) => {
   const [, y, mo, d, h, mi] = id.match(/(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)/);
   return `Your room, ${new Date(y, mo - 1, d, h, mi).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
@@ -1253,7 +1262,7 @@ const roomTitle = (id) => {
 async function api(path, options) {
   let r, body;
   try { r = await fetch(path, options); body = await r.json(); }
-  catch { throw new Error('The simulator window on your PC is closed. Double-click Start simulator.bat again. A run that already started on Kaggle keeps going.'); }
+  catch { throw new Error('The simulator window on your PC is closed. Double-click Start simulator.bat again.'); }
   if (!r.ok) throw new Error(body.error || 'Something went wrong.');
   return body;
 }
@@ -1276,12 +1285,12 @@ async function openSaved(id) {
 function showJob(job) {
   $('job').hidden = !job;
   if (!job) return;
-  const active = isActive(job), at = STEPS.findIndex(([k]) => k === job.stage), basic = job.stage === 'done' && /^mask2former/.test(job.segmentation);
+  const active = isActive(job), gpu = job.mode === 'gpu', steps = stepsOf(job), at = steps.findIndex(([k]) => k === job.stage), basic = !gpu && job.stage === 'done' && /^mask2former/.test(job.segmentation);
   $('job').dataset.stage = job.stage;
   $('jobTitle').textContent = active ? `Making your 3D room (${Math.floor(job.elapsed / 60)} min so far)` : job.stage === 'done' ? 'Your 3D room is ready' : 'The photo could not be turned into 3D';
   $('jobSteps').hidden = !active;
-  $('jobSteps').innerHTML = STEPS.map(([, t], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${t}</li>`).join('');
-  $('jobText').textContent = job.error || job.note || (active ? 'This usually takes 15 to 25 minutes. You can close this tab, but keep the simulator window on your PC open.'
+  $('jobSteps').innerHTML = steps.map(([, t], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${t}</li>`).join('');
+  $('jobText').textContent = job.error || (gpu && active ? `${job.note ? job.note + '. ' : ''}${job.shapes ? 'Allow about a minute for each object.' : 'This takes about a minute.'} Keep the simulator window open and the PC on.` : job.note) || (active ? 'This usually takes 15 to 25 minutes. You can close this tab, but keep the simulator window on your PC open.'
     : basic ? 'Made with the basic object finder, because this Kaggle notebook has no HF_TOKEN. To use SAM 3, open the notebook on Kaggle, choose Edit, then Add-ons, Secrets, and tick HF_TOKEN.' : '');
   $('jobText').hidden = !$('jobText').textContent;
   $('jobLink').hidden = !(job.version && (job.stage !== 'done' || basic)); $('jobLink').href = job.url;
@@ -1317,6 +1326,10 @@ function showAdd() {
   const on = !!helper && !helper.problem;
   $('addReady').hidden = !on; $('addOff').hidden = !!helper; $('make').hidden = !on || !photo;
   $('addError').hidden = !helper?.problem; $('addError').textContent = helper?.problem || '';
+  const gpu = helper?.mode === 'gpu';
+  $('addHow').textContent = !gpu ? 'Your photo goes to a private notebook on your own Kaggle account. The 3D room opens here when it is ready, usually after 15 to 25 minutes.'
+    : `Your photo stays on this PC, and your own graphics card makes the 3D room. It opens here when it is ready, usually after ${helper.shapes ? '5 to 15 minutes. Each object takes about a minute' : 'about a minute'}.`;
+  $('deskBox').hidden = !helper?.desk;
   $('hours').textContent = helper?.gpu_hours == null ? '' : `When the simulator started, you had ${helper.gpu_hours} free Kaggle GPU hours left this week.`;
   if (!$('addDlg').open) $('addDlg').showModal();
 }
@@ -1327,7 +1340,7 @@ $('photoFile').addEventListener('change', (e) => { if (e.target.files[0]) pickPh
 $('make').addEventListener('click', async () => {
   $('make').disabled = true; $('addError').hidden = true;
   try {
-    const { job } = await api('api/photo', { method: 'POST', headers: { 'X-Room-Helper': '1' }, body: photo });
+    const { job } = await api('api/photo', { method: 'POST', headers: { 'X-Room-Helper': '1', ...($('desk').checked && helper?.desk ? { 'X-Desk': '1' } : {}) }, body: photo });
     watching = job.id; showJob(job); $('addDlg').close(); setTimeout(poll, 1500);
   } catch (err) { $('addError').textContent = err.message; $('addError').hidden = false; }
   $('make').disabled = false;

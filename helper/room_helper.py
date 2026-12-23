@@ -1,7 +1,13 @@
-"""Local helper for the Room Twin Simulator: photo in, 3D room out, using your own Kaggle account.
+"""Local helper for the Room Twin Simulator: photo in, 3D room out, on this PC's own GPU or your own Kaggle account.
 
 Start it with "Start simulator.bat". It serves docs/index.html on this computer only and gives the page a small API.
-For each photo it:
+
+If local-gpu/ is set up, everything happens on this PC and the photo never leaves it (GpuJobs):
+  1. local-gpu/make_room.py measures the room and finds the objects,
+  2. local-gpu/sam3d/ gives each object its real shape with SAM 3D, in WSL,
+  3. both results go into one zip in inputs/rooms/ (ignored by git), where the page opens it.
+
+Otherwise, or with --kaggle, it uses Kaggle (Jobs):
   1. uploads the photo to a private Kaggle dataset,
   2. runs phase1/room_twin_kaggle.ipynb as a private Kaggle notebook on a GPU,
   3. downloads the result zip into inputs/rooms/ (ignored by git), where the page opens it.
@@ -13,7 +19,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +38,7 @@ REPO = Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs"
 NOTEBOOK = REPO / "phase1" / "room_twin_kaggle.ipynb"
 ROOMS = REPO / "inputs" / "rooms"
+LOCAL = REPO / "local-gpu"
 
 PORT = 8765
 DATASET = "room-twin-photo"          # private dataset, holds only the latest photo
@@ -39,7 +48,9 @@ GPU = "NvidiaTeslaT4"
 RUN_LIMIT_S = 2 * 3600               # a stuck run must not eat the weekly GPU hours
 MAX_PHOTO = 40 * 1024 * 1024
 POLL_S = 20
-ACTIVE = ("uploading", "starting", "queued", "running", "downloading")
+ACTIVE = ("uploading", "starting", "queued", "running", "downloading",   # Kaggle
+          "measuring", "shaping", "packing")                             # this PC's GPU
+MAX_SHAPES = 12                      # objects that get a real shape, biggest first; about a minute each
 
 
 class UserError(Exception):
@@ -81,15 +92,19 @@ def explain_log(log: str) -> str:
         text = "".join(e.get("data", "") for e in json.loads(log))
     except (ValueError, AttributeError, TypeError):
         text = log or ""
-    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
     if "No GPU found" in text:
         return "Kaggle gave this run no GPU. Check that your phone number is verified and that you have GPU hours left."
     if "No internet." in text:
         return "Kaggle gave this run no internet. Verify your phone number in the Kaggle settings."
     if "out of memory" in text.lower():
         return "Kaggle's GPU ran out of memory."
+    return last_error(text) or "The notebook stopped with an error."
+
+
+def last_error(text: str) -> str:
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
     hits = [ln.strip() for ln in text.splitlines() if re.match(r"\s*(\w+\.)*\w*(Error|Exception|SystemExit)\b", ln)]
-    return hits[-1][:300] if hits else "The notebook stopped with an error."
+    return hits[-1][:300] if hits else ""
 
 
 # ---------- Kaggle ----------
@@ -219,6 +234,8 @@ def sign_in() -> Kaggle:
 
 # ---------- One photo at a time ----------
 class Jobs:
+    mode = "kaggle"
+
     def __init__(self, kaggle, rooms: Path = ROOMS, notebook: Path = NOTEBOOK, poll_s: float = POLL_S):
         self.kaggle, self.rooms, self.notebook, self.poll_s = kaggle, rooms, notebook, poll_s
         self.lock = threading.Lock()
@@ -229,10 +246,16 @@ class Jobs:
         except (OSError, ValueError):
             self.job = None
         if self.job and self.job["stage"] in ACTIVE:
-            if self.job.get("version"):   # Kaggle kept working while the helper was closed
-                self._spawn(self._follow)
-            else:
-                self._set(stage="error", error="The helper was closed before Kaggle started. Add the photo again.")
+            self._resume()
+
+    def _resume(self):
+        if self.job.get("version"):   # Kaggle kept working while the helper was closed
+            self._spawn(self._follow)
+        else:
+            self._set(stage="error", error="The helper was closed before Kaggle started. Add the photo again.")
+
+    def _new_job(self, desk: bool) -> dict:
+        return {"stage": "uploading", "url": f"https://www.kaggle.com/code/{self.kaggle.user}/{KERNEL}"}
 
     def _spawn(self, fn, *args):
         threading.Thread(target=self._guard, args=(fn, *args), daemon=True).start()
@@ -249,14 +272,13 @@ class Jobs:
             self.job = {**(self.job or {}), **changes}
             self.file.write_text(json.dumps(self.job), encoding="utf-8")
 
-    def add(self, data: bytes):
+    def add(self, data: bytes, desk: bool = False):
         ending = photo_type(data)
         with self.lock:
             if self.job and self.job["stage"] in ACTIVE:
                 raise UserError("A photo is already being turned into 3D. Wait for it to finish.")
             stamp = time.strftime("%Y%m%d_%H%M%S")
-            self.job = {"id": stamp, "stage": "uploading", "started": time.time(), "error": "", "note": "",
-                        "url": f"https://www.kaggle.com/code/{self.kaggle.user}/{KERNEL}"}
+            self.job = {"id": stamp, "mode": self.mode, "started": time.time(), "error": "", "note": "", **self._new_job(desk)}
         self._set()
         self._spawn(self._convert, f"photo_{stamp}{ending}", data)
 
@@ -311,11 +333,14 @@ class Jobs:
                         raise
                     time.sleep(self.poll_s)
             segmentation = check_room(got)
-            part = self.rooms / f"{self.job['id']}.part"
-            part.write_bytes(got.read_bytes())
-            part.replace(self.rooms / f"{self.job['id']}.zip")
+            self._keep(got.read_bytes())
         self._set(stage="done", segmentation=segmentation, finished=time.time())
         print("Room ready.")
+
+    def _keep(self, data: bytes):
+        part = self.rooms / f"{self.job['id']}.part"
+        part.write_bytes(data)
+        part.replace(self.rooms / f"{self.job['id']}.zip")
 
     def public(self):
         with self.lock:
@@ -328,6 +353,180 @@ class Jobs:
         return [p.stem for p in sorted(self.rooms.glob("*.zip"), reverse=True) if re.fullmatch(r"\d{8}_\d{6}", p.stem)]
 
 
+class LocalGpu:
+    """Runs the scripts of local-gpu/ and reads their progress."""
+
+    def __init__(self, folder: Path = LOCAL):
+        self.folder = folder
+        self.python = folder / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        self.distro = os.environ.get("WSL_DISTRO", "Ubuntu")
+        hub = folder / "cache" / "hf" / "hub"
+        self.has_sam3 = any(hub.glob("models--facebook--sam3/snapshots/*/*.safetensors"))
+        self.sam3 = self.has_sam3 or bool(os.environ.get("HF_TOKEN"))
+        self.offline = self.has_sam3 and any(hub.glob("models--depth-anything--DA3METRIC-LARGE/snapshots/*/*.safetensors"))
+
+    def installed(self) -> bool:
+        return self.python.is_file()
+
+    def shapes_ready(self) -> bool:
+        """Is SAM 3D set up in WSL? Its six model parts are the last thing the setup makes."""
+        try:
+            return subprocess.run(["wsl", "-d", self.distro, "--exec", "bash", "-c",
+                                   "test -x ~/sam3d/env/bin/python && ls ~/sam3d/ckpt/parts/*.pt"],
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=90).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    def _run(self, cmd, on_line, env=None):
+        """Run one script, hand each line to on_line, and return (exit code, all text)."""
+        p = subprocess.Popen([str(c) for c in cmd], cwd=self.folder, env={**os.environ, **(env or {})}, text=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             encoding="utf-8", errors="replace")
+
+        def stop():
+            if sys.platform == "win32":   # also the scripts it started
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            p.kill()
+        timer = threading.Timer(RUN_LIMIT_S, stop)
+        timer.daemon = True
+        timer.start()
+        lines = []
+        try:
+            for line in p.stdout:
+                lines.append(line)
+                on_line(line.strip())
+            return p.wait(), "".join(lines)
+        finally:
+            timer.cancel()
+
+    def make_room(self, photo: Path, desk: bool, on_line) -> Path:
+        """Photo to a room with simple shapes. Returns the folder with the result."""
+        cmd = [self.python, self.folder / "make_room.py", photo, "--name", "photo",
+               "--finder", "sam3" if self.sam3 else "mask2former"] + (["--desk"] if desk else [])
+        code, text = self._run(cmd, on_line, {"PYTHONUTF8": "1", **({"HF_HUB_OFFLINE": "1"} if self.offline else {})})
+        made = re.findall(r"^zip: (.+\.zip)\s*$", text, flags=re.M)
+        if code or not made:
+            if "out of memory" in text.lower():
+                raise UserError("Your GPU ran out of memory. Close games and other programs that use the GPU, then try again.")
+            raise UserError(f"The room could not be made: {last_error(text) or 'the script stopped'}. "
+                            "The details are in local-gpu/room_log.txt.")
+        return Path(made[-1]).with_suffix("")
+
+    def make_shapes(self, room: Path, on_line) -> Path:
+        """SAM 3D shapes for the objects of a room. Returns the folder with the .glb files."""
+        out = room.with_name(room.name + "_shapes")
+        cmd = ["wsl", "-d", self.distro, "--cd", self.folder / "sam3d", "--exec", "timeout", "-k", "10", RUN_LIMIT_S,
+               "bash", "run.sh", f"../runs/{room.name}.zip", f"../runs/{out.name}",
+               "--max_actors", MAX_SHAPES, "--min_pixels", 800]
+        _, text = self._run(cmd, on_line)
+        out.mkdir(exist_ok=True)
+        (out / "log.txt").write_text(text, encoding="utf-8")
+        if "RUN_DONE" not in text:
+            raise UserError("out of memory" if "out of memory" in text.lower() else last_error(text) or "the script stopped")
+        return out / "result"
+
+    def tidy(self, room: Path):
+        """Remove what this photo left in runs/. The finished room is already in inputs/rooms/."""
+        shutil.rmtree(room, ignore_errors=True)
+        shutil.rmtree(room.with_name(room.name + "_shapes"), ignore_errors=True)
+        room.with_name(room.name + ".zip").unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def stay_awake():
+    """Windows must not go to sleep in the middle of a room. A closed lid still wins."""
+    if sys.platform != "win32":
+        yield
+        return
+    import ctypes
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)   # continuous, system required
+    try:
+        yield
+    finally:
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+
+
+def pack(room: Path, shapes: Path | None) -> bytes:
+    """One zip with everything the page needs: the room, the photo and the shapes."""
+    files = [(room / n, n) for n in ("room_scene.json", "image.png", "camera.json", "local_run.json")]
+    if shapes:
+        files += [(shapes / n, n) for n in ("scene_meshes.json", "mesh_overlay.png")]
+        files += [(p, f"meshes/{p.name}") for p in sorted((shapes / "meshes").glob("*.glb"))]
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        for path, name in files:
+            if path.is_file():
+                z.write(path, name)
+    return b.getvalue()
+
+
+class GpuJobs(Jobs):
+    """The same one-photo-at-a-time queue, but on this PC's GPU."""
+    mode = "gpu"
+
+    def __init__(self, gpu, rooms: Path = ROOMS):
+        self.gpu, self.shapes = gpu, gpu.shapes_ready()
+        super().__init__(None, rooms)
+
+    def _resume(self):
+        self._set(stage="error", note="", error="The simulator window was closed while the room was being made. Add the photo again.")
+
+    def _new_job(self, desk):
+        if desk and not self.gpu.sam3:
+            raise UserError("Desk close-ups need SAM 3, which is not set up on this PC. See local-gpu/README.md.")
+        return {"stage": "measuring", "desk": desk, "shapes": self.shapes}
+
+    def _convert(self, name, data):
+        with stay_awake(), tempfile.TemporaryDirectory() as tmp:
+            photo = Path(tmp) / name
+            photo.write_bytes(data)
+            print("Measuring the room and finding the objects...")
+            room = self.gpu.make_room(photo, self.job["desk"], lambda line: None)
+            scene = json.loads((room / "room_scene.json").read_text(encoding="utf-8"))
+            shapes, note = None, ""
+            if not self.shapes:
+                note = "The objects have simple shapes, because SAM 3D is not set up on this PC. See local-gpu/sam3d/README.md."
+            elif scene["objects"] or scene["furniture"]:
+                self._set(stage="shaping")
+                progress = ShapeProgress(self._set)
+                try:
+                    shapes = self.gpu.make_shapes(room, progress.line)
+                    if progress.failed:
+                        note = f"No real shape for: {', '.join(progress.failed)}. They stay simple shapes."
+                except UserError as err:   # a room with simple shapes is better than none
+                    note = f"The room is ready, but SAM 3D could not make the real shapes ({err})."
+            self._set(stage="packing", note="")
+            self._keep(pack(room, shapes))
+        self._set(stage="done", segmentation=check_room(self.rooms / f"{self.job['id']}.zip"), note=note, finished=time.time())
+        if shapes or not self.shapes:   # after a problem, keep the files so that it can be looked into
+            self.gpu.tidy(room)
+        print("Room ready.", note)
+
+
+class ShapeProgress:
+    """Turns the lines of sam3d/room_meshes.py into "Object 2 of 6: laptop"."""
+
+    def __init__(self, tell):
+        self.tell, self.todo, self.done, self.failed = tell, [], 0, []
+
+    def line(self, line: str):
+        if line.startswith("to do: "):
+            self.todo = re.findall(r"\(\d+, '([^']*)'\)", line)
+        elif self.done < len(self.todo) and line.startswith(self.todo[self.done] + ' {"id"'):
+            if '"status": "ok"' not in line:
+                self.failed.append(self._name(self.done))
+            self.done += 1
+        else:
+            return
+        if self.done < len(self.todo):
+            text = f"Object {self.done + 1} of {len(self.todo)}: {self._name(self.done)}"
+            self.tell(note=text)
+            print(text)
+
+    def _name(self, i):
+        return self.todo[i].replace("_", " ")
+
+
 def check_room(path: Path) -> str:
     """Make sure the zip holds a room; return which model found the objects."""
     try:
@@ -335,7 +534,7 @@ def check_room(path: Path) -> str:
             scene = json.loads(z.read("room_scene.json"))
         scene["objects"]
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
-        raise UserError("The room file from Kaggle is damaged. Try again.") from err
+        raise UserError("The room file is damaged. Try again.") from err
     return str(scene.get("twin", {}).get("source", {}).get("segmentation", ""))
 
 
@@ -384,6 +583,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/api/status":
             self._json({"helper": 1, "problem": self.problem, "gpu_hours": self.gpu_hours,
+                        "mode": self.jobs.mode if self.jobs else "", "desk": bool(self.jobs and self.jobs.mode == "gpu" and self.jobs.gpu.sam3),
+                        "shapes": bool(self.jobs and self.jobs.mode == "gpu" and self.jobs.shapes),
                         "job": self.jobs.public() if self.jobs else None, "rooms": self.jobs.list_rooms() if self.jobs else []})
         elif m := re.fullmatch(r"/api/rooms/(\d{8}_\d{6})\.zip", path):
             f = self.jobs.rooms / f"{m[1]}.zip" if self.jobs else None
@@ -416,7 +617,7 @@ class Handler(SimpleHTTPRequestHandler):
             data = self.rfile.read(size)
             if len(data) != size:
                 raise UserError("The photo did not arrive completely. Try again.")
-            self.jobs.add(data)
+            self.jobs.add(data, desk=self.headers.get("X-Desk") == "1")
             self._json({"job": self.jobs.public()})
         except (UserError, ValueError) as err:
             self._json({"error": str(err)}, 400)
@@ -425,6 +626,10 @@ class Handler(SimpleHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = sys.platform != "win32"   # on Windows this would let two helpers share one port
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):   # a closed tab is no problem worth showing
+            super().handle_error(request, client_address)
 
 
 def already_running(url: str) -> bool:
@@ -446,15 +651,22 @@ def main():
     except OSError:
         print(f"Another program is using port {PORT}. Close it and start the simulator again.")
         return
-    print("Checking your Kaggle sign-in...")
-    try:
-        kaggle = sign_in()
-        Handler.gpu_hours = kaggle.gpu_hours_left()   # also proves that the key works
-        Handler.jobs = Jobs(kaggle)
-        print("Signed in to Kaggle.")
-    except (Exception, SystemExit) as err:
-        Handler.problem = str(err) if isinstance(err, UserError) else plain_error(err)
-        print("Kaggle:", Handler.problem)
+    gpu = LocalGpu()
+    if gpu.installed() and "--kaggle" not in sys.argv:
+        print("Checking your GPU setup...")
+        Handler.jobs = GpuJobs(gpu)
+        print("Photos are turned into 3D on this PC's own GPU.",
+              "" if Handler.jobs.shapes else "SAM 3D is not set up, so objects get simple shapes.")
+    else:
+        print("Checking your Kaggle sign-in...")
+        try:
+            kaggle = sign_in()
+            Handler.gpu_hours = kaggle.gpu_hours_left()   # also proves that the key works
+            Handler.jobs = Jobs(kaggle)
+            print("Signed in to Kaggle.")
+        except (Exception, SystemExit) as err:
+            Handler.problem = str(err) if isinstance(err, UserError) else plain_error(err)
+            print("Kaggle:", Handler.problem)
     print(f"\nSimulator: {url}\nKeep this window open while you use it. Press Ctrl+C to stop.\n")
     webbrowser.open(url)
     try:

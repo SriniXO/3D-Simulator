@@ -147,5 +147,98 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(ask("GET", f"/api/rooms/{job['id']}.zip"), (200, room_zip()))
 
 
+class FakeGpu:
+    """Answers like local-gpu/: a room folder, then the lines and files of the SAM 3D script."""
+    sam3 = True
+
+    def __init__(self, runs, shapes=True, fail="", labels=("chair", "coffee_table")):
+        self.runs, self.shapes, self.fail, self.labels, self.seen = runs, shapes, fail, labels, []
+
+    def shapes_ready(self): return self.shapes
+
+    def make_room(self, photo, desk, on_line):
+        self.seen.append((photo.read_bytes(), desk))
+        if self.fail == "room":
+            raise rh.UserError("no room")
+        room = self.runs / "photo_1"
+        room.mkdir()
+        objects = [{"label": x} for x in self.labels]
+        (room / "room_scene.json").write_text(json.dumps({"objects": objects, "furniture": [], "twin": {"source": {"segmentation": "sam3"}}}))
+        (room / "image.png").write_bytes(b"png")
+        return room
+
+    def make_shapes(self, room, on_line):
+        on_line("to do: " + str([(i + 1, x) for i, x in enumerate(self.labels)]))
+        if self.fail == "shapes":
+            raise rh.UserError("out of memory")
+        for i, x in enumerate(self.labels):
+            status = "oom" if self.fail == x else "ok"
+            on_line(x + " " + json.dumps({"id": i + 1, "status": status}))
+        out = self.runs / "photo_1_shapes" / "result"
+        (out / "meshes").mkdir(parents=True)
+        (out / "scene_meshes.json").write_text("{}")
+        (out / "meshes" / "actor_01_chair.glb").write_bytes(b"glb")
+        return out
+
+    def tidy(self, room): self.seen.append("tidy")
+
+
+class GpuTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.rooms, self.runs = Path(self.tmp.name) / "rooms", Path(self.tmp.name)
+
+    def run_photo(self, desk=False, **kw):
+        gpu = FakeGpu(self.runs, **kw)
+        jobs = rh.GpuJobs(gpu, rooms=self.rooms)
+        notes, tell = [], jobs._set
+        jobs._set = lambda **c: (notes.append(c.get("note")), tell(**c))
+        jobs.add(JPG, desk=desk)
+        return gpu, jobs, finish(jobs), notes
+
+    def files(self, job):
+        with zipfile.ZipFile(self.rooms / f"{job['id']}.zip") as z:
+            return set(z.namelist())
+
+    def test_photo_becomes_room_with_shapes(self):
+        gpu, jobs, job, notes = self.run_photo(desk=True)
+        self.assertEqual((job["stage"], job["mode"], job["segmentation"], job["note"]), ("done", "gpu", "sam3", ""))
+        self.assertEqual(self.files(job), {"room_scene.json", "image.png", "scene_meshes.json", "meshes/actor_01_chair.glb"})
+        self.assertEqual(gpu.seen, [(JPG, True), "tidy"])
+        self.assertIn("Object 2 of 2: coffee table", notes)
+        self.assertEqual(jobs.list_rooms(), [job["id"]])
+
+    def test_failed_shapes_still_give_a_room(self):
+        gpu, _, job, _ = self.run_photo(fail="shapes")
+        self.assertEqual(job["stage"], "done")
+        self.assertIn("out of memory", job["note"])
+        self.assertEqual(self.files(job), {"room_scene.json", "image.png"})
+        self.assertNotIn("tidy", gpu.seen)
+
+    def test_one_failed_shape_is_named(self):
+        self.assertIn("coffee table", self.run_photo(fail="coffee_table")[2]["note"])
+
+    def test_without_sam3d_or_without_objects(self):
+        self.assertIn("simple shapes", self.run_photo(shapes=False)[2]["note"])
+
+    def test_empty_room(self):
+        self.assertEqual(self.run_photo(labels=())[2]["stage"], "done")
+
+    def test_failed_room_and_closed_window(self):
+        _, jobs, job, _ = self.run_photo(fail="room")
+        self.assertEqual((job["stage"], job["error"]), ("error", "no room"))
+        jobs.file.write_text(json.dumps({**job, "stage": "shaping"}))
+        self.assertIn("closed", rh.GpuJobs(FakeGpu(self.runs), rooms=self.rooms).job["error"])
+
+    def test_desk_needs_sam3(self):
+        gpu = FakeGpu(self.runs)
+        gpu.sam3 = False
+        jobs = rh.GpuJobs(gpu, rooms=self.rooms)
+        with self.assertRaises(rh.UserError):
+            jobs.add(JPG, desk=True)
+        self.assertIsNone(jobs.job)
+
+
 if __name__ == "__main__":
     unittest.main()

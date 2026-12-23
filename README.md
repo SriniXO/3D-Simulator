@@ -17,22 +17,24 @@ This project builds a pipeline that turns a single photograph into an interactiv
 ## How it works
 
 1. **You add a photo** in the web simulator, running on your own PC.
-2. **A small helper on the PC** ([`helper/`](helper/README.md)) sends it to your own Kaggle account, in a private dataset and a private notebook, and starts a free GPU run.
-3. **The notebook builds the room:** Depth Anything 3 measures distances in metres, SAM 3 (or Mask2Former) finds the floor, walls and objects, and `room_twin.py` turns them into simple 3D shapes with sizes.
+2. **A small helper on the PC** ([`helper/`](helper/README.md)) runs the models on your own NVIDIA graphics card. The photo stays on your PC.
+3. **It builds the room:** Depth Anything 3 measures distances in metres, SAM 3 (or Mask2Former) finds the floor, walls and objects, and `room_twin.py` turns them into simple 3D shapes with sizes. SAM 3D Objects then gives each object its real shape.
 4. **The room opens in the simulator** by itself. Finished rooms stay on your PC in `inputs/rooms/`, which git ignores.
 
-The helper is needed because starting Kaggle takes a private key, and a public web page can't keep one secret. So the [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms, but can't make them.
+Without an NVIDIA card, the helper can use your own free Kaggle account instead. That way makes simple shapes only.
+
+The [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms, but can't make them, because a web page can't reach your graphics card.
 
 ## Start it (Windows)
 
-You need [Python 3.11 or newer](https://www.python.org/downloads/) and a [Kaggle](https://www.kaggle.com) account with a verified phone number (without it, Kaggle locks GPU and internet).
+**With an NVIDIA graphics card (6 GB is enough):**
 
 1. Download this project and unzip it, or use `git clone`.
-2. Double-click **`Start simulator.bat`**. The first start takes a minute or two and uses about 80 MB.
-3. Your browser opens Kaggle's sign-in page once, unless this PC already has a Kaggle key. The simulator then opens.
-4. Choose **Add a photo**, then **Make the 3D room**. Keep the black window open while you wait.
+2. Set it up once: [`local-gpu/README.md`](local-gpu/README.md), and [`local-gpu/sam3d/README.md`](local-gpu/sam3d/README.md) for the real object shapes.
+3. Double-click **`Start simulator.bat`**. The simulator opens in your browser.
+4. Choose **Add a photo**, then **Make the 3D room**. Keep the black window open and the PC on. Allow about a minute per object.
 
-Kaggle sets everything up again for each photo, so expect about 15 to 25 minutes. Free accounts get a limited number of GPU hours a week. Problems and SAM 3 setup: [`helper/README.md`](helper/README.md).
+**Without one:** skip step 2. You need [Python 3.11 or newer](https://www.python.org/downloads/) and a [Kaggle](https://www.kaggle.com) account with a verified phone number. The first start opens Kaggle's sign-in page, and a room takes about 15 to 25 minutes. See [`helper/README.md`](helper/README.md).
 
 ---
 
@@ -40,17 +42,17 @@ Kaggle sets everything up again for each photo, so expect about 15 to 25 minutes
 
 - **Notebook** (`phase1/room_twin_kaggle.ipynb`): ran on a Kaggle T4 with a public sample photo and Mask2Former, and with own room photos, also with SAM 3. [Sample result](phase1/results/sample_basement/summary.png).
 - **Web simulator** (`docs/index.html`): opens rooms, compares them with the photo and shows sizes. Tested in headless Chromium.
-- **Photo button and helper:** tested from photo to opened room with a stand-in for Kaggle, on Linux. On a real Windows PC it signed in, sent the photo and started the Kaggle notebook; **a finished room coming back from the real Kaggle is not confirmed yet.**
-- **Rooms on your own GPU** ([`local-gpu/`](local-gpu/README.md)): makes the simple room on a 6 GB NVIDIA GPU under Windows in about 40 seconds, without Kaggle. SAM 3 (`--finder sam3`) and real SAM 3D meshes ([`local-gpu/sam3d/`](local-gpu/sam3d/README.md), about a minute per object) also fit on that GPU. Run by hand with three photos on one PC, two of them with meshes; not joined to the photo button yet.
-- **SAM 3D meshes** (`phase0/sam3d_meshes_kaggle.ipynb`): realistic object shapes, run by hand on Kaggle for now. Drop its zip onto an open room. Joining it to the photo button is the next step.
+- **Photo button on your own GPU** ([`helper/`](helper/README.md), [`local-gpu/`](local-gpu/README.md)): works from photo to opened room on one Windows laptop with an RTX 3050 (6 GB). One own room photo became a room with 6 real SAM 3D shapes in 9.5 minutes. The desk close-up box on the page and a PC without SAM 3D were tested only with a stand-in for the GPU scripts.
+- **Photo button through Kaggle:** tested with a stand-in for Kaggle. On a real Windows PC it signed in, sent the photo and started the Kaggle notebook; **a finished room coming back from the real Kaggle is not confirmed.**
+- **SAM 3D meshes** (`phase0/sam3d_meshes_kaggle.ipynb`): realistic object shapes, run by hand on Kaggle for now. Drop its zip onto the room it was made from. The photo button uses the version in `local-gpu/sam3d/` instead.
 - **Gravity and robot push tests:** hidden for now. Add `?tests` to the simulator's address to use them.
 
 ## Repository contents
 
 | Path | What it is |
 |---|---|
-| `Start simulator.bat`, `helper/` | Starts the simulator on your PC and talks to Kaggle |
-| `local-gpu/` | Makes a room, and SAM 3D meshes, on your own NVIDIA GPU instead of Kaggle, run by hand |
+| `Start simulator.bat`, `helper/` | Starts the simulator on your PC and turns photos into rooms |
+| `local-gpu/` | Makes a room, and SAM 3D meshes, on your own NVIDIA GPU. Used by the photo button, and can be run by hand |
 | `docs/` | The web simulator, also served by GitHub Pages. See [`docs/README.md`](docs/README.md) |
 | `phase1/room_twin_kaggle.ipynb` | The notebook that turns the photo into a room |
 | `phase1/room_twin.py`, `phase1/seg_indoor_stage.py` | The same code as plain files, with tests in `phase1/tests/` |

@@ -8,9 +8,9 @@ cdn.jsdelivr.net.
 ## Use your own room
 
 - **On your PC:** double-click `Start simulator.bat` in the project folder and choose **Add a photo**. The helper sends
-  it to your Kaggle account and the 3D room opens by itself. See [`helper/README.md`](../helper/README.md).
-- **On the public page:** choose **Open a room file** and pick a `room_twin_….zip` from Kaggle. It is read in the browser
-  and not uploaded. The page can't make rooms there, because it has no Kaggle key and no GPU.
+  it to the helper, which makes the 3D room on your own GPU (or on Kaggle), and the room opens by itself. See [`helper/README.md`](../helper/README.md).
+- **On the public page:** choose **Open a room file** and pick a room zip. It is read in the browser
+  and not uploaded. The page can't make rooms there, because it can't reach your GPU.
 
 ## What it shows
 
