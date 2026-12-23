@@ -2,7 +2,7 @@
 
 Turns one room photo into a room for the web simulator on a Windows PC with an NVIDIA GPU, without Kaggle. The photo stays on the PC. It isn't connected to the photo button yet.
 
-It runs the same steps as `phase1/room_twin_kaggle.ipynb`, with smaller depth input (504 px) and Mask2Former instead of SAM 3. Each model runs on its own, so 6 GB of GPU memory is enough. SAM 3D shapes need a much bigger GPU.
+It runs the same steps as `phase1/room_twin_kaggle.ipynb`, with smaller depth input (504 px) and Mask2Former, or SAM 3 if you ask for it. Each model runs on its own, so 6 GB of GPU memory is enough. [`sam3d/`](sam3d/README.md) then makes real 3D meshes of the objects with SAM 3D Objects, also on 6 GB.
 
 ## Set it up once
 
@@ -24,6 +24,18 @@ Then open the new zip from `runs\` in the simulator with **Open a room file**. `
 
 If the photo has no lens information, 30 mm is assumed and all sizes depend on that guess. For most phones' main camera, `--f35 26` is closer.
 
+## Find small things too
+
+Mask2Former misses things such as laptops and bottles. SAM 3 finds them:
+
+```powershell
+.venv\Scripts\python.exe make_room.py "C:\path\to\photo.jpg" --name desk --finder sam3
+```
+
+It needs access to [facebook/sam3](https://huggingface.co/facebook/sam3) and a Hugging Face token in the `HF_TOKEN` environment variable. The model (3.4 GB) downloads during the first run. `scripts/sam3_finder.py` keeps it small: it peaks at 1.9 GB and takes 11 to 14 s.
+
+For a close-up of a desk with no floor in view, add `--desk`. The desk top becomes the ground, and small things such as a keyboard, a mouse and a cup are measured at desk scale. The front edge of the desk is not known there, so "may fall" results mean nothing in such a scene.
+
 ## Measured
 
 On an RTX 3050 Laptop (6 GB) with Windows 11, 2026-12-22, one own room photo, models already downloaded:
@@ -34,4 +46,4 @@ On an RTX 3050 Laptop (6 GB) with Windows 11, 2026-12-22, one own room photo, mo
 | Finding objects | 15 s | 1.4 GB | 2.7 GB |
 | All steps | 39 s | | |
 
-It found the desk, chair, cabinet and TV, but missed the laptop and the bottle on the desk. Tested with two photos on one PC.
+It found the desk, chair, cabinet and TV, but missed the laptop and the bottle on the desk. With `--finder sam3` it found those two as well (44 s in total). A desk close-up with `--desk` gave 11 objects in 53 s. Tested with three photos on one PC.

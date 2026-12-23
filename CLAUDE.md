@@ -19,7 +19,8 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 |---|---|---|
 | Helper | `helper/` | Tested with a stand-in for Kaggle. On the owner's Windows PC, sign-in, upload and starting the notebook worked (2026-12-22); a finished run is not confirmed. |
 | Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
-| Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s, Mask2Former only. Not part of the photo button yet. |
+| Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s with Mask2Former, 44 s with SAM 3 (`--finder sam3`). `--desk` is for desk close-ups. Not part of the photo button yet. |
+| SAM 3D on own GPU | `local-gpu/sam3d/` | Works on the same PC in WSL2, run by hand: about 1 min per object, 2.5 to 4.7 GB. Checked on two photos (2026-12-23). Not part of the photo button yet. |
 | Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
 | SAM 3D meshes | `phase0/sam3d_meshes_kaggle.ipynb` | Objects ran on a Kaggle T4, by hand. Not part of the photo button yet. |
 | Street photo | `phase0/phase0_kaggle.ipynb` | Kept only because the SAM 3D notebook runs it when no room is attached. |
@@ -32,7 +33,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 - The SAM 3D step that fits each mesh to the photo was checked only on saved results, not yet inside Kaggle.
 - `OBJ_MAX_ACTORS` is now 6, so that small items such as a laptop and a bottle get real meshes. Not run yet.
 - SAM 3D Body (people) and the notebook's bus sample have never been run.
-- The web simulator was tested with real SAM 3D meshes (desk run) only in headless Chromium.
+- The Kaggle notebook lost mesh colours when it simplified a mesh. Fixed 2026-12-23, checked outside Kaggle only.
 - Mass and friction are guesses per object type (`CLASSES` in `phase1/room_twin.py`), so "too heavy" is a guess too.
 
 ## What's next
@@ -69,14 +70,19 @@ python phase1/tests/test_tall_furniture.py
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the Phase 1 notebook and runs the two `phase1/`
 files. Its photos, results and models sit in the same folder, and `local-gpu/.gitignore` lets only the scripts through.
+`local-gpu/sam3d/README.md` covers the SAM 3D meshes; its software and weights are in `~/sam3d` in WSL.
 
-A local GPU with 6 GB is too small for SAM 3 and SAM 3D. Don't start heavy model runs on the PC without asking.
+The normal SAM 3 and SAM 3D code does not fit in 6 GB; only the versions in `local-gpu/` do. Don't start heavy model runs
+on the PC without asking, and keep it awake during them.
 
 ## Things that are easy to break
 
 - **The Phase 1 code exists twice.** `phase1/room_twin.py` and `phase1/seg_indoor_stage.py` are also pasted into
   `%%writefile` cells of `phase1/room_twin_kaggle.ipynb`, and Kaggle runs only the notebook's copy. Change both, and
   keep them identical.
+- **`local-gpu/` borrows code.** `scripts/sam3_finder.py` patches `phase1/seg_indoor_stage.py` in memory (`SAM3_PROMPTS`),
+  `scripts/desk_scene.py` uses helpers of `phase1/room_twin.py`, and `sam3d/adapter.py` and `assemble.py` are copies from
+  the SAM 3D notebook.
 - **Room coordinates:** metres, y up, floor at y = 0, room centred on x = z = 0, camera looks towards −z. A position
   is the bottom centre of the item.
 - **The helper edits the notebook's Settings cell** by matching `SOURCE = "..."` and `INPUT_IMAGE = "..."`. Keep those

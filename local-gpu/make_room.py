@@ -2,7 +2,7 @@
 
   .venv\\Scripts\\python.exe make_room.py photo.jpg [--name desk] [--f35 26]
 
-Same steps as phase1/room_twin_kaggle.ipynb with LOW_VRAM on and Mask2Former. The depth stage is read out of that
+Same steps as phase1/room_twin_kaggle.ipynb with LOW_VRAM on, and Mask2Former or SAM 3. The depth stage is read out of that
 notebook, the other two stages are the files in phase1/. One model at a time: each stage is its own process.
 """
 import argparse, json, math, os, re, shutil, subprocess, sys, threading, time
@@ -24,7 +24,14 @@ ap.add_argument("photo")
 ap.add_argument("--name", default="")
 ap.add_argument("--f35", type=float, default=0, help="35 mm-equivalent focal length; 0 = from the photo, else 30")
 ap.add_argument("--process-res", type=int, default=504)
+ap.add_argument("--finder", default="mask2former", choices=["mask2former", "sam3"],
+                help="sam3 also finds small things such as laptops and bottles; needs HF_TOKEN for its first download")
+ap.add_argument("--desk", action="store_true",
+                help="close-up of a desk top with no floor in view: the desk top is the ground (needs --finder sam3)")
 a = ap.parse_args()
+if a.desk and a.finder != "sam3":
+    ap.error("--desk needs --finder sam3")
+os.environ["ROOM_DESK"] = "1" if a.desk else "0"
 
 DEPTH_MODEL = "depth-anything/DA3METRIC-LARGE"
 M2F_MODEL = "facebook/mask2former-swin-large-ade-panoptic"
@@ -114,9 +121,10 @@ times = {}
 times["depth"] = stage("Depth", [sys.executable, HERE / "tmp" / "depth_stage.py", "--image", OUT / "image.png",
                                  "--camera", OUT / "camera.json", "--out", OUT / "depth", "--model", DEPTH_MODEL,
                                  "--process-res", a.process_res])
-times["segmentation"] = stage("Finding objects", [sys.executable, REPO / "phase1" / "seg_indoor_stage.py",
+times["segmentation"] = stage("Finding objects", [sys.executable, HERE / "scripts" / "sam3_finder.py" if a.finder == "sam3"
+                                                  else REPO / "phase1" / "seg_indoor_stage.py",
                                                   "--image", OUT / "image.png", "--out", OUT / "segmentation",
-                                                  "--backend", "mask2former", "--m2f-model", M2F_MODEL])
+                                                  "--backend", a.finder, "--m2f-model", M2F_MODEL])
 
 t0 = time.time()
 sys.dont_write_bytecode = True
@@ -128,6 +136,10 @@ seg = json.loads((OUT / "segmentation" / "instances.json").read_text())
 scene = room_twin.build_room_twin(depth, camera, masks["semantic"], masks["instance"], seg["objects"],
                                   rgb=np.asarray(img), name=f"Room twin ({name})", cam_height_guess=1.4,
                                   default_ceiling=2.6, find_tall_furniture=True, drop_beyond_wall=True, max_room_m=10.0)
+if a.desk:
+    sys.path.insert(0, str(HERE / "scripts"))
+    import desk_scene
+    scene = desk_scene.rebuild(scene, depth, camera, masks["instance"], seg["objects"], np.asarray(img), log=print)
 peak = {"depth": json.loads((OUT / "depth" / "depth_stats.json").read_text())["gpu_peak_gb"],
         "segmentation": seg["gpu_peak_gb"]}
 scene["twin"]["source"] = {"image": "image.png", "segmentation": seg["backend"], "depth_model": DEPTH_MODEL,

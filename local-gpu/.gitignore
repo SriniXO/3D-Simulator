@@ -5,3 +5,9 @@
 !make_room.py
 !requirements.txt
 !setup.ps1
+!scripts/
+!scripts/sam3_finder.py
+!scripts/desk_scene.py
+!sam3d/
+!sam3d/*.py
+!sam3d/*.sh
