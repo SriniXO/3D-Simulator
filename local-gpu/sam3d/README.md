@@ -4,7 +4,7 @@ Makes a 3D mesh for every object of a room from `../make_room.py`. Same model an
 
 ## Set it up once
 
-You need WSL2 with Ubuntu, Git Bash, about 30 GB of free space during setup (about 18 GB after deleting `~/sam3d/ckpt/raw`), access to [facebook/sam-3d-objects](https://huggingface.co/facebook/sam-3d-objects), and a Hugging Face token in the Windows environment variable `HF_TOKEN`. In Git Bash, in this folder:
+You need WSL2 with Ubuntu, Git Bash, about 30 GB of free space during setup (about 18 GB after deleting `~/sam3d/ckpt/raw/*.ckpt` once `convert.sh` is done; keep the `.yaml` files there), access to [facebook/sam-3d-objects](https://huggingface.co/facebook/sam-3d-objects), and a Hugging Face token in the Windows environment variable `HF_TOKEN`. In Git Bash, in this folder:
 
 ```bash
 export MSYS_NO_PATHCONV=1 WSLENV=HF_TOKEN/u
