@@ -1,4 +1,4 @@
-"""Assemble the per-actor meshes into the Phase 0 world frame and export GLB (runs in the Kaggle kernel).
+"""Assemble the per-actor meshes into the Phase 0 world frame and export GLB.
 
 World frame = scene.json's: three.js style, y up, x right, camera looks along -z, origin on the road
 under the camera. glTF is y-up too, so the GLBs drop straight into three.js.

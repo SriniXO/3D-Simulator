@@ -1,6 +1,6 @@
 # SAM 3D Objects on a 6 GB GPU
 
-Makes a 3D mesh for every object of a room from `../make_room.py`. Same model and same placement code as `phase0/sam3d_meshes_kaggle.ipynb`, but the model is split into six parts and only one is on the GPU at a time.
+Makes a 3D mesh for every object of a room from `../make_room.py`. The model is split into six parts and only one is on the GPU at a time.
 
 ## Set it up once
 
@@ -23,7 +23,7 @@ bash make_meshes.sh desk ../runs/<room>.zip ../runs/<out> --max_actors 12 --min_
 
 SAM 3D also sees what is around an object, so a bag in a chair came out with chair colour on its back. The script therefore blanks the neighbours and fills in a strip that something nearer covers, except for chairs, sofas, beds, tables and shelves. `--keep_neighbours` turns this off.
 
-`--labels cup` does only some objects. `place.py <run folder>` redoes only the placement, `view.py in.glb out.png` draws a mesh from four sides, and `test_extract.py` compares the low-memory surface step with Meta's. Run those three through `wsl.sh`.
+`--labels cup` does only some objects.
 
 ## Measured
 

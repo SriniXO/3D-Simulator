@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SAM 3D Objects environment inside WSL2 Ubuntu (no sudo). Same versions as phase0/sam3d_meshes_kaggle.ipynb.
+# SAM 3D Objects environment inside WSL2 Ubuntu (no sudo).
 set -euo pipefail
 R="$HOME/sam3d"; mkdir -p "$R"/{repos,cache,ckpt}; cd "$R"
 export UV_CACHE_DIR="$R/cache/uv" UV_PYTHON_INSTALL_DIR="$R/python" UV_LINK_MODE=hardlink

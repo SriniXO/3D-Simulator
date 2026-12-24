@@ -1,4 +1,4 @@
-"""Phase 1 room -> Phase 0 layout (copied from phase0/sam3d_meshes_kaggle.ipynb, cell 2b)."""
+"""Phase 1 room -> the scene layout that assemble.py reads (called Phase 0, after an older notebook)."""
 import json, shutil
 from pathlib import Path
 

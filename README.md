@@ -1,8 +1,6 @@
 # Digital Twins Simulator
 
-**3D Reconstruction of Dynamic Urban Scenes and Simulation of Actors**
-
-Take one photo of a room, get a simple 3D room you can look around in.
+**One photo of a room in, a 3D room out**
 
 > Status: research prototype. The focus right now is one flow: **take a photo → add it in the web simulator → see the 3D room.**
 
@@ -10,7 +8,7 @@ Take one photo of a room, get a simple 3D room you can look around in.
 
 ## Abstract
 
-This project builds a pipeline that turns a single photograph into an interactive 3D digital twin. A metric depth model (Depth Anything 3) recovers real-world scale. Semantic and instance segmentation (SAM 3 or Mask2Former) separates the ground (road or floor) from movable actors such as vehicles, pedestrians and objects. Those actors are removed and the gaps inpainted (LaMa) to produce a clean background. Apple's SHARP then reconstructs the scene as a 3D Gaussian splat. A structured scene description (`scene.json`) records the ground plane, camera height and each actor's 3D position and size. The next stage is a browser-based simulator (three.js and the Rapier physics engine) in which the actors can be moved and simulated, with SAM 3D planned to generate full 3D meshes of them. The prototype runs end to end on free cloud GPUs (Kaggle) with open-source models.
+This project turns a single photo of a room into an interactive 3D digital twin. Depth Anything 3 estimates real-world distances. SAM 3 or Mask2Former finds the floor, the walls and the objects. The room builder turns them into simple shapes with sizes and positions, saved in `room_scene.json`, and SAM 3D Objects gives each object a realistic mesh. A browser-based simulator (three.js and the Rapier physics engine) shows the room next to the photo. Everything runs on a normal PC with a 6 GB NVIDIA graphics card, or without the meshes on Kaggle's free GPUs.
 
 ---
 
@@ -44,7 +42,6 @@ The [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms
 - **Web simulator** (`docs/index.html`): opens rooms, compares them with the photo and shows sizes. Tested in headless Chromium.
 - **Photo button on your own GPU** ([`helper/`](helper/README.md), [`local-gpu/`](local-gpu/README.md)): works from photo to opened room on one Windows laptop with an RTX 3050 (6 GB). One own room photo became a room with 6 real SAM 3D shapes in 9.5 minutes. If Qwen3.5-2B is downloaded, it first lists what is in the photo, so that SAM 3 looks for more things. That step ran by hand on four photos, not yet through the button, and it still misses things. The desk close-up box on the page and a PC without SAM 3D were tested only with a stand-in for the GPU scripts.
 - **Photo button through Kaggle:** tested with a stand-in for Kaggle. On a real Windows PC it signed in, sent the photo and started the Kaggle notebook; **a finished room coming back from the real Kaggle is not confirmed.**
-- **SAM 3D meshes** (`phase0/sam3d_meshes_kaggle.ipynb`): realistic object shapes, run by hand on Kaggle for now. Drop its zip onto the room it was made from. The photo button uses the version in `local-gpu/sam3d/` instead.
 - **Gravity and robot push tests:** hidden for now. Add `?tests` to the simulator's address to use them.
 
 ## Repository contents
@@ -56,9 +53,7 @@ The [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms
 | `docs/` | The web simulator, also served by GitHub Pages. See [`docs/README.md`](docs/README.md) |
 | `phase1/room_twin_kaggle.ipynb` | The notebook that turns the photo into a room |
 | `phase1/room_twin.py`, `phase1/seg_indoor_stage.py` | The same code as plain files, with tests in `phase1/tests/` |
-| `phase1/results/sample_basement/` | Result for the public sample photo |
-| `phase0/sam3d_meshes_kaggle.ipynb` | SAM 3D: a full 3D mesh for each object |
-| `phase0/phase0_kaggle.ipynb` | Street photo to 3D. The SAM 3D notebook runs it when no room is attached |
+| `phase1/results/sample_basement/summary.png` | Result for the public sample photo |
 
 ---
 
@@ -66,10 +61,10 @@ The [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms
 
 The code in this repository is MIT (see [LICENSE](LICENSE)). The models have their own licences:
 
-- **Apple SHARP** weights: research / non-commercial.
 - **Depth Anything 3 Giant**: non-commercial. `DA3METRIC-LARGE` (the default here) is Apache 2.0.
 - **SAM 3** and **SAM 3D**: gated on Hugging Face under Meta's own licence; request access first.
-- Mask2Former, LaMa, three.js, Rapier: open source.
+- Mask2Former, three.js, Rapier: open source.
+- **Qwen3.5-2B** (optional): see its page on Hugging Face.
 
 Fine for research and a portfolio, not for a commercial product without checking each licence.
 
