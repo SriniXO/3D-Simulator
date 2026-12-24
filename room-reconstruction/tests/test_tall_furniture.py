@@ -1,4 +1,4 @@
-# Run: python phase1/tests/test_tall_furniture.py   (CPU only, NumPy, ~5 s)
+# Run: python room-reconstruction/tests/test_tall_furniture.py   (CPU only, NumPy, ~5 s)
 """Synthetic check: wardrobe labelled 'wall' is found; real walls never are."""
 import sys, numpy as np
 sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else str(__import__("pathlib").Path(__file__).resolve().parents[1])); import room_twin as rt

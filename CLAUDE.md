@@ -11,7 +11,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 1. `Start simulator.bat` runs `helper/room_helper.py` on the owner's PC. It serves `docs/` on 127.0.0.1:8765 and adds `/api`.
 2. The page posts the photo. If `local-gpu/.venv` exists, the helper (`GpuJobs`) runs `local-gpu/make_room.py` and then
    `local-gpu/sam3d/run.sh` in WSL, and saves one zip in `inputs/rooms/`. Otherwise, or with `--kaggle` (`Jobs`), it
-   uploads the photo to a private Kaggle dataset and pushes `phase1/room_twin_kaggle.ipynb` as a private notebook. Own GPU
+   uploads the photo to a private Kaggle dataset and pushes `room-reconstruction/room_twin_kaggle.ipynb` as a private notebook. Own GPU
    instead of Kaggle is the owner's decision (2026-12-23).
 3. The page opens the zip. `room_scene.json` in it joins the two halves.
 
@@ -21,7 +21,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 |---|---|---|
 | Helper, own GPU | `helper/` | Works on the owner's PC through the real button: photo to opened room with 6 SAM 3D shapes in 9.5 min (2026-12-23). The desk box and the no-SAM-3D case were checked with stand-ins only. |
 | Helper, Kaggle | `helper/` | Backup for PCs without an NVIDIA GPU. Tested with a stand-in; sign-in, upload and starting the notebook worked on the owner's PC. A finished run is not confirmed. |
-| Room notebook | `phase1/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
+| Room notebook | `room-reconstruction/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
 | Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s with Mask2Former, 44 s with SAM 3 (`--finder sam3`). `--desk` is for desk close-ups. Used by the photo button. |
 | SAM 3D on own GPU | `local-gpu/sam3d/` | Works on the same PC in WSL2: about 1 min per object (2.5 min for a backpack), 2.5 to 4.7 GB. If the mesh step doesn't fit on the GPU, it runs again in normal RAM (`decode_mesh_in_ram` in `lowmem.py`; one backpack so far). Checked on four photos (2026-12-23). Used by the photo button. |
 | Web simulator | `docs/index.html`, live at https://srinixo.github.io/Photo-to-3D-Scene-Twin/ | Works. Gravity and robot tests are hidden; `?tests` in the address shows them. |
@@ -38,10 +38,10 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
   picture's outline are left out as printed. Checked on two own photos on the PC, not on Kaggle.
   On the PC a calendar or picture gets no SAM 3D: `sam3d/looks.py` puts the photo on a thin panel. It also tones down a shape
   that came out much brighter than the photo (a black cloth had become light grey).
-- SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `phase1/seg_indoor_stage.py`). On the PC, Qwen3.5-2B adds words
+- SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `room-reconstruction/seg_indoor_stage.py`). On the PC, Qwen3.5-2B adds words
   per photo (`local-gpu/scripts/word_list.py`, 2026-12-24, four photos); without its download only the fixed list is used. `cloth` was added for a
   sheet (2026-12-23) and checked on three photos on the PC, not on Kaggle.
-- Mass and friction are guesses per object type (`CLASSES` in `phase1/room_twin.py`), so "too heavy" is a guess too.
+- Mass and friction are guesses per object type (`CLASSES` in `room-reconstruction/room_twin.py`), so "too heavy" is a guess too.
 
 ## What's next
 
@@ -66,15 +66,15 @@ internet, because three.js and Rapier load from jsDelivr. There is no build step
 
 ```
 python helper/tests/test_room_helper.py
-python phase1/tests/test_room_shapes.py
-python phase1/tests/test_tall_furniture.py
-python phase1/tests/test_hidden_chair.py
-python phase1/tests/test_on_walls.py
+python room-reconstruction/tests/test_room_shapes.py
+python room-reconstruction/tests/test_tall_furniture.py
+python room-reconstruction/tests/test_hidden_chair.py
+python room-reconstruction/tests/test_on_walls.py
 python local-gpu/tests/test_word_list.py      # needs Pillow
 python local-gpu/tests/test_looks.py
 ```
 
-**Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the Phase 1 notebook and runs the two `phase1/`
+**Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the room notebook and runs the two `room-reconstruction/`
 files. Its photos, results and models sit in the same folder, and `local-gpu/.gitignore` lets only the scripts through.
 `local-gpu/sam3d/README.md` covers the SAM 3D meshes; its software and weights are in `~/sam3d` in WSL.
 
@@ -83,11 +83,11 @@ on the PC without asking, and keep it awake during them.
 
 ## Things that are easy to break
 
-- **The Phase 1 code exists twice.** `phase1/room_twin.py` and `phase1/seg_indoor_stage.py` are also pasted into
-  `%%writefile` cells of `phase1/room_twin_kaggle.ipynb`, and Kaggle runs only the notebook's copy. Change both, and
+- **The room code exists twice.** `room-reconstruction/room_twin.py` and `room-reconstruction/seg_indoor_stage.py` are also pasted into
+  `%%writefile` cells of `room-reconstruction/room_twin_kaggle.ipynb`, and Kaggle runs only the notebook's copy. Change both, and
   keep them identical.
-- **`local-gpu/` borrows code.** `scripts/sam3_finder.py` patches `phase1/seg_indoor_stage.py` in memory (`SAM3_PROMPTS`),
-  `scripts/desk_scene.py` uses helpers of `phase1/room_twin.py`, and `sam3d/adapter.py` and `assemble.py` came from
+- **`local-gpu/` borrows code.** `scripts/sam3_finder.py` patches `room-reconstruction/seg_indoor_stage.py` in memory (`SAM3_PROMPTS`),
+  `scripts/desk_scene.py` uses helpers of `room-reconstruction/room_twin.py`, and `sam3d/adapter.py` and `assemble.py` came from
   a SAM 3D notebook that was removed (last in `b599ba7`). "Phase 0" in them means that notebook's scene layout.
 - **Room coordinates:** metres, y up, floor at y = 0, room centred on x = z = 0, camera looks towards −z. A position
   is the bottom centre of the item.

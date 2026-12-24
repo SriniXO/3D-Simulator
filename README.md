@@ -38,7 +38,7 @@ The [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms
 
 ## What works today
 
-- **Notebook** (`phase1/room_twin_kaggle.ipynb`): ran on a Kaggle T4 with a public sample photo and Mask2Former, and with own room photos, also with SAM 3. [Sample result](phase1/results/sample_basement/summary.png).
+- **Notebook** (`room-reconstruction/room_twin_kaggle.ipynb`): ran on a Kaggle T4 with a public sample photo and Mask2Former, and with own room photos, also with SAM 3. [Sample result](room-reconstruction/results/sample_basement/summary.png).
 - **Web simulator** (`docs/index.html`): opens rooms, compares them with the photo and shows sizes. Tested in headless Chromium.
 - **Photo button on your own GPU** ([`helper/`](helper/README.md), [`local-gpu/`](local-gpu/README.md)): works from photo to opened room on one Windows laptop with an RTX 3050 (6 GB). One own room photo became a room with 6 real SAM 3D shapes in 9.5 minutes. If Qwen3.5-2B is downloaded, it first lists what is in the photo, so that SAM 3 looks for more things. That step ran by hand on four photos, not yet through the button, and it still misses things. The desk close-up box on the page and a PC without SAM 3D were tested only with a stand-in for the GPU scripts.
 - **Photo button through Kaggle:** tested with a stand-in for Kaggle. On a real Windows PC it signed in, sent the photo and started the Kaggle notebook; **a finished room coming back from the real Kaggle is not confirmed.**
@@ -51,9 +51,9 @@ The [public page](https://srinixo.github.io/Photo-to-3D-Scene-Twin/) shows rooms
 | `Start simulator.bat`, `helper/` | Starts the simulator on your PC and turns photos into rooms |
 | `local-gpu/` | Makes a room, and SAM 3D meshes, on your own NVIDIA GPU. Used by the photo button, and can be run by hand |
 | `docs/` | The web simulator, also served by GitHub Pages. See [`docs/README.md`](docs/README.md) |
-| `phase1/room_twin_kaggle.ipynb` | The notebook that turns the photo into a room |
-| `phase1/room_twin.py`, `phase1/seg_indoor_stage.py` | The same code as plain files, with tests in `phase1/tests/` |
-| `phase1/results/sample_basement/summary.png` | Result for the public sample photo |
+| `room-reconstruction/room_twin_kaggle.ipynb` | The notebook that turns the photo into a room |
+| `room-reconstruction/room_twin.py`, `room-reconstruction/seg_indoor_stage.py` | The same code as plain files, with tests in `room-reconstruction/tests/` |
+| `room-reconstruction/results/sample_basement/summary.png` | Result for the public sample photo |
 
 ---
 

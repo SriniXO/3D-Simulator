@@ -1,4 +1,4 @@
-# Run: python phase1/tests/test_hidden_chair.py   (CPU only, NumPy, a few seconds)
+# Run: python room-reconstruction/tests/test_hidden_chair.py   (CPU only, NumPy, a few seconds)
 """A chair whose legs are hidden behind a nearer chair stands on the floor, not on a made-up block."""
 import sys
 from pathlib import Path

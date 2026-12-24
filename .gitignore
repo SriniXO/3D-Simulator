@@ -2,8 +2,9 @@
 /inputs/
 
 # Results: only the public samples (folders named sample_...) belong here.
-/phase*/results/*
-!/phase*/results/sample_*/
+/room-reconstruction/results/*
+!/room-reconstruction/results/sample_*/
+/phase*/
 
 # Large files, and Kaggle result downloads
 *.ply

@@ -1,4 +1,4 @@
-"""Stage 2 (Phase 1): indoor segmentation, runs in the 'seg' env.
+"""Stage 2: indoor segmentation, runs in the 'seg' env.
 
 Writes masks.npz (semantic: 0 none, 1 floor, 2 wall, 3 ceiling; instance: 0 none, k = object k),
 instances.json and segmentation_overlay.png.

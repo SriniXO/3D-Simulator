@@ -1,4 +1,4 @@
-"""room_twin.py: metric depth + indoor masks -> physics-ready room scene (Phase 1).
+"""room_twin.py: metric depth + indoor masks -> physics-ready room scene.
 
 Pure NumPy, runs on the CPU. Input is what the depth and segmentation stages write:
   depth   HxW metric depth in metres (Depth Anything 3)

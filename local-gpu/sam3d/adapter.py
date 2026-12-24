@@ -1,4 +1,4 @@
-"""Phase 1 room -> the scene layout that assemble.py reads (called Phase 0, after an older notebook)."""
+"""A room -> the scene layout that assemble.py reads (called Phase 0, after an older notebook)."""
 import json, shutil
 from pathlib import Path
 
@@ -6,9 +6,9 @@ import numpy as np
 
 
 def room_to_phase0(room_dir, dst):
-    """Adapter: write a Phase 1 room twin in the Phase 0 layout, so the stages below need no changes.
+    """Adapter: write a room twin in the Phase 0 layout, so the stages below need no changes.
 
-    Phase 1 stores the camera pose for a y-up camera; Phase 0 uses OpenCV (y down, z forward). The room frame
+    A room stores the camera pose for a y-up camera; Phase 0 uses OpenCV (y down, z forward). The room frame
     (y up, floor at y = 0) is kept as the world frame, so meshes land in room_scene.json coordinates.
     """
     room_dir, dst = Path(room_dir), Path(dst)
@@ -25,7 +25,7 @@ def room_to_phase0(room_dir, dst):
     for it in room["furniture"] + room["objects"]:
         aid = int(it.get("mask_id") or 0)
         m = (instance == aid) if aid else np.zeros_like(instance, bool)
-        if not m.any():                            # found from depth or added by Phase 1: no mask, so it stays a box
+        if not m.any():                            # found from depth or added by room_twin.py: no mask, so it stays a box
             aid = max(used) + 1
             box, n_px = [0, 0, 0, 0], 0
         else:
@@ -41,7 +41,7 @@ def room_to_phase0(room_dir, dst):
                        "position_cam": [round(float(v), 3) for v in R.T @ (pos - t)],
                        "width_m": w, "height_m": h, "length_m": l, "yaw_deg": it.get("yaw") or 0.0,
                        "on_floor": bool(it.get("support", "floor") == "floor" and abs(pos[1]) < 0.02)})
-    out = {"version": "0.1", "source_image": "image.png", "from": "phase1 room_scene.json",
+    out = {"version": "0.1", "source_image": "image.png", "from": "room_scene.json",
            "camera": {"width": W_, "height": H_, "f_px": cam["f_px"], "cx": W_ / 2, "cy": H_ / 2},
            "ground_plane": {"from": "floor", "normal_cam": [float(v) for v in R[1]], "d": float(t[1]),
                             "camera_height_m": float(t[1])},

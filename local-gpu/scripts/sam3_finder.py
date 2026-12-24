@@ -1,4 +1,4 @@
-"""phase1/seg_indoor_stage.py with SAM 3 made small enough for a 6 GB GPU. Same arguments.
+"""room-reconstruction/seg_indoor_stage.py with SAM 3 made small enough for a 6 GB GPU. Same arguments.
 
 The layers autocast runs in fp16 anyway are stored in fp16, and the photo is read once instead of once per search word;
 the image encoder then leaves the GPU. The shared stage script itself is not changed.
@@ -43,6 +43,6 @@ def forward(self, pixel_values=None, **k):
 
 
 Sam3Model.from_pretrained, Sam3Model.forward = load, forward
-stage = Path(__file__).resolve().parents[2] / "phase1" / "seg_indoor_stage.py"
+stage = Path(__file__).resolve().parents[2] / "room-reconstruction" / "seg_indoor_stage.py"
 sys.argv[0] = str(stage)
 runpy.run_path(str(stage), run_name="__main__")

@@ -21,7 +21,7 @@ Windows from going to sleep while it works, but closing the lid can still stop i
 ## What it does on Kaggle
 
 - Uploads the photo to a **private** dataset, `room-twin-photo`. Each new photo replaces the last one.
-- Runs `phase1/room_twin_kaggle.ipynb` as a **private** notebook, `room-twin-from-photo`, on a T4 GPU, for 2 hours at most.
+- Runs `room-reconstruction/room_twin_kaggle.ipynb` as a **private** notebook, `room-twin-from-photo`, on a T4 GPU, for 2 hours at most.
 - Downloads the result to `inputs/rooms/`. Git ignores that folder. Delete a zip there to remove a room.
 
 Closing the browser tab is fine. If you close the black window or restart the PC, the run continues on Kaggle and the

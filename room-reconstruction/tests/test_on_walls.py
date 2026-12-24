@@ -1,4 +1,4 @@
-# Run: python phase1/tests/test_on_walls.py   (CPU only, NumPy, a few seconds)
+# Run: python room-reconstruction/tests/test_on_walls.py   (CPU only, NumPy, a few seconds)
 """A calendar over a sofa hangs on the wall, and a roll on a window ledge stays on the ledge."""
 import sys
 from pathlib import Path

@@ -2,8 +2,8 @@
 
   .venv\\Scripts\\python.exe make_room.py photo.jpg [--name desk] [--f35 26]
 
-Same steps as phase1/room_twin_kaggle.ipynb with LOW_VRAM on, and Mask2Former or SAM 3. The depth stage is read out of that
-notebook, the other two stages are the files in phase1/. One model at a time: each stage is its own process.
+Same steps as room-reconstruction/room_twin_kaggle.ipynb with LOW_VRAM on, and Mask2Former or SAM 3. The depth stage is read out of that
+notebook, the other two stages are the files in room-reconstruction/. One model at a time: each stage is its own process.
 """
 import argparse, json, math, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
@@ -89,7 +89,7 @@ def stage(label, cmd):
 
 t_all = time.time()
 print(f"==== New room from {Path(a.photo).name} ====")
-nb = json.loads((REPO / "phase1" / "room_twin_kaggle.ipynb").read_text(encoding="utf-8"))
+nb = json.loads((REPO / "room-reconstruction" / "room_twin_kaggle.ipynb").read_text(encoding="utf-8"))
 src = next(s for s in ("".join(c["source"]) for c in nb["cells"]) if s.startswith("%%writefile") and "depth_stage.py" in s[:80])
 (HERE / "tmp" / "depth_stage.py").write_text(src.split("\n", 1)[1], encoding="utf-8")
 
@@ -133,13 +133,13 @@ if a.finder == "sam3" and not a.desk and not a.no_word_list and any(
     except SystemExit as err:
         print(f"   {err}; going on with the fixed list")
 times["segmentation"] = stage("Finding objects", [sys.executable, HERE / "scripts" / "sam3_finder.py" if a.finder == "sam3"
-                                                  else REPO / "phase1" / "seg_indoor_stage.py",
+                                                  else REPO / "room-reconstruction" / "seg_indoor_stage.py",
                                                   "--image", OUT / "image.png", "--out", OUT / "segmentation",
                                                   "--backend", a.finder, "--m2f-model", M2F_MODEL, *extra])
 
 t0 = time.time()
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(REPO / "phase1"))
+sys.path.insert(0, str(REPO / "room-reconstruction"))
 import room_twin
 depth = np.load(OUT / "depth" / "depth.npz")["depth"]
 masks = np.load(OUT / "segmentation" / "masks.npz")

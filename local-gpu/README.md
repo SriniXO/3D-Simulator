@@ -2,7 +2,7 @@
 
 Turns one room photo into a room for the web simulator on a Windows PC with an NVIDIA GPU, without Kaggle. The photo stays on the PC. Once this is set up, the simulator's **Add a photo** button uses it; the commands below do the same by hand.
 
-It runs the same steps as `phase1/room_twin_kaggle.ipynb`, with smaller depth input (504 px) and Mask2Former, or SAM 3 if you ask for it. Each model runs on its own, so 6 GB of GPU memory is enough. [`sam3d/`](sam3d/README.md) then makes real 3D meshes of the objects with SAM 3D Objects, also on 6 GB.
+It runs the same steps as `room-reconstruction/room_twin_kaggle.ipynb`, with smaller depth input (504 px) and Mask2Former, or SAM 3 if you ask for it. Each model runs on its own, so 6 GB of GPU memory is enough. [`sam3d/`](sam3d/README.md) then makes real 3D meshes of the objects with SAM 3D Objects, also on 6 GB.
 
 ## Set it up once
 

@@ -1,4 +1,4 @@
-# Run: python phase1/tests/test_room_shapes.py [out.json]   (CPU only, NumPy, ~20 s)
+# Run: python room-reconstruction/tests/test_room_shapes.py [out.json]   (CPU only, NumPy, ~20 s)
 """Synthetic room that has the problems seen on real photos, rendered to depth + masks, then rebuilt:
 
   - a see-through chair (gaps in the back show the wall behind it)  -> box must not be too deep

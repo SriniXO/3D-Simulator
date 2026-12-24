@@ -9,7 +9,7 @@ If local-gpu/ is set up, everything happens on this PC and the photo never leave
 
 Otherwise, or with --kaggle, it uses Kaggle (Jobs):
   1. uploads the photo to a private Kaggle dataset,
-  2. runs phase1/room_twin_kaggle.ipynb as a private Kaggle notebook on a GPU,
+  2. runs room-reconstruction/room_twin_kaggle.ipynb as a private Kaggle notebook on a GPU,
   3. downloads the result zip into inputs/rooms/ (ignored by git), where the page opens it.
 
 Kaggle's own `kaggle` package does the sign-in. The key is never sent to the page, written here or put in a notebook.
@@ -36,7 +36,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs"
-NOTEBOOK = REPO / "phase1" / "room_twin_kaggle.ipynb"
+NOTEBOOK = REPO / "room-reconstruction" / "room_twin_kaggle.ipynb"
 ROOMS = REPO / "inputs" / "rooms"
 LOCAL = REPO / "local-gpu"
 

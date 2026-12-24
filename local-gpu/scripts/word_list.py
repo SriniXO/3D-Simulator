@@ -64,7 +64,7 @@ def main():
     a = ap.parse_args()
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
-    src = (Path(__file__).resolve().parents[2] / "phase1" / "seg_indoor_stage.py").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[2] / "room-reconstruction" / "seg_indoor_stage.py").read_text(encoding="utf-8")
     space = {}
     exec(re.search(r"^SAM3_PROMPTS = \{.*?^\}", src, re.M | re.S).group(0), space)
     t0 = time.time()

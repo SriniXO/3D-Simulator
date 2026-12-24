@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "phase1"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "room-reconstruction"))
 import room_twin as rt
 
 MIN_PIXELS = 4000        # of a 1280 px wide photo: smaller pieces are scraps or cut off by the photo edge
