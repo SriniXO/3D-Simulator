@@ -9,6 +9,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import room_helper as rh
@@ -136,7 +137,7 @@ class HelperTest(unittest.TestCase):
             return r.status, r.read()
 
         me = f"http://127.0.0.1:{port}"
-        self.assertEqual(ask("GET", "/")[0], 200)
+        self.assertEqual(ask("GET", "/")[0], 302)      # on to the page in frontend/
         self.assertEqual(ask("GET", "/api/status", Host="evil.example")[0], 403)
         self.assertEqual(ask("GET", "/api/status", Origin="https://evil.example")[0], 403)
         self.assertEqual(ask("GET", "/../helper/room_helper.py")[0], 404)
@@ -246,6 +247,34 @@ class GpuTest(unittest.TestCase):
         with self.assertRaises(rh.UserError):
             jobs.add(JPG, desk=True)
         self.assertIsNone(jobs.job)
+
+
+class PageTest(unittest.TestCase):
+    def opened(self, answers, process):
+        answers = iter(answers)
+        with mock.patch.object(rh, "already_running", lambda url: next(answers)), \
+             mock.patch.object(rh, "start_frontend", return_value=process) as start, \
+             mock.patch.object(rh.webbrowser, "open") as browser, mock.patch("builtins.print"):
+            try:
+                page = rh.open_page(wait_s=5)
+            except rh.UserError:
+                page = "error"
+        return browser.called, page, start.called
+
+    def test_starts_the_page(self):
+        p = mock.Mock(poll=lambda: None)
+        self.assertEqual(self.opened([False, False, True], p), (True, p, True))
+        p.terminate.assert_not_called()
+
+    def test_uses_a_page_that_already_runs(self):
+        self.assertEqual(self.opened([True], None), (True, None, False))
+
+    def test_page_that_crashes(self):
+        self.assertEqual(self.opened([False, False], mock.Mock(poll=lambda: 1)), (False, "error", True))
+
+    def test_no_node(self):
+        with mock.patch.object(rh.shutil, "which", return_value=None), self.assertRaisesRegex(rh.UserError, "nodejs.org"):
+            rh.start_frontend()
 
 
 if __name__ == "__main__":
