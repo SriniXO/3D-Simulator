@@ -12,6 +12,8 @@ You need about 12 GB of free disk space, [git](https://git-scm.com/download/win)
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 
+The setup picks the PyTorch version that fits your graphics card. `gpu_config.py` decides that and SAM 3D's memory limit, which follows the memory that is free. Run `.venv\Scripts\python.exe gpu_config.py` to see its choices. The RTX 50 choices for this setup were installed by hand on one PC, not with `setup.ps1`. Cards with less than 5.5 GB skip SAM 3D and the word list; that was never tried on a real one.
+
 Everything is installed inside this folder. The two models (about 2.2 GB) download during the first room.
 
 ## Make a room

@@ -1,4 +1,4 @@
-"""One room photo -> room_scene.json and a zip, on this PC's own GPU (6 GB), no Kaggle.
+"""One room photo -> room_scene.json and a zip, on this PC's own GPU (6 GB or more), no Kaggle.
 
   .venv\\Scripts\\python.exe make_room.py photo.jpg [--name desk] [--f35 26]
 
@@ -16,6 +16,7 @@ os.environ.update({"TORCH_HOME": str(HERE / "cache" / "torch"),
                    "TMP": str(HERE / "tmp"), "TEMP": str(HERE / "tmp"), "PYTHONUTF8": "1", "MPLBACKEND": "Agg",
                    "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "HF_HUB_DISABLE_TELEMETRY": "1"})
 import numpy as np
+import gpu_config
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from PIL import ExifTags, Image, ImageOps
 
@@ -89,6 +90,8 @@ def stage(label, cmd):
 
 t_all = time.time()
 print(f"==== New room from {Path(a.photo).name} ====")
+gpu = gpu_config.detect()
+print(gpu_config.describe(gpu) if gpu else "The graphics card could not be read; going on with the usual settings.")
 nb = json.loads((REPO / "room-reconstruction" / "room_twin_kaggle.ipynb").read_text(encoding="utf-8"))
 src = next(s for s in ("".join(c["source"]) for c in nb["cells"]) if s.startswith("%%writefile") and "depth_stage.py" in s[:80])
 (HERE / "tmp" / "depth_stage.py").write_text(src.split("\n", 1)[1], encoding="utf-8")
@@ -124,7 +127,7 @@ times["depth"] = stage("Depth", [sys.executable, HERE / "tmp" / "depth_stage.py"
                                  "--process-res", a.process_res])
 # An AI looks at the photo and suggests search words. Only if its model was downloaded (see README.md); SAM 3's own list always works.
 extra = []
-if a.finder == "sam3" and not a.desk and not a.no_word_list and any(
+if a.finder == "sam3" and not a.desk and not a.no_word_list and (not gpu or gpu["word_list"]) and any(
         Path(os.environ["HF_HOME"], "hub", "models--Qwen--Qwen3.5-2B", "snapshots").glob("*/*.safetensors")):
     try:
         times["words"] = stage("Listing what is in the photo", [sys.executable, HERE / "scripts" / "word_list.py", "--image",

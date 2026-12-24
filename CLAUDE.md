@@ -74,6 +74,7 @@ python room-reconstruction/tests/test_hidden_chair.py
 python room-reconstruction/tests/test_on_walls.py
 python local-gpu/tests/test_word_list.py      # needs Pillow
 python local-gpu/tests/test_looks.py
+python local-gpu/tests/test_gpu_config.py
 ```
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the room notebook and runs the two `room-reconstruction/`
@@ -90,6 +91,9 @@ on the PC without asking, and keep it awake during them.
   keep them identical.
 - **`frontend/src/simulator/simulator.js` finds elements by `id`** and fills them in itself, so the React components keep the ids
   and hold no state.
+- **Settings that depend on the graphics card are only in `local-gpu/gpu_config.py`** (2026-12-24). The helper, `make_room.py`, `setup.ps1`,
+  `sam3d/setup_env.sh` and `sam3d/room_meshes.py` read it. The 6 GB values are the ones tested on the RTX 3050. SAM 3D is installed on the
+  RTX 5060 PC and its parts load there, but no mesh was made on it yet.
 - **`local-gpu/` borrows code.** `scripts/sam3_finder.py` patches `room-reconstruction/seg_indoor_stage.py` in memory (`SAM3_PROMPTS`),
   `scripts/desk_scene.py` uses helpers of `room-reconstruction/room_twin.py`, and `sam3d/adapter.py` and `assemble.py` came from
   a SAM 3D notebook that was removed (last in `b599ba7`). "Phase 0" in them means that notebook's scene layout.
