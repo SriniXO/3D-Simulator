@@ -18,6 +18,7 @@ SEM = {"floor": 1, "wall": 2, "ceiling": 3}
 # Big furniture is often scored low (a plain white wardrobe looks like wall) and then lost to the
 # "wall" segment. Such classes get a second chance at a lower score if their mask is large.
 BIG_FURNITURE = {"wardrobe", "cabinet", "shelf", "refrigerator"}
+SEATS = {"sofa", "chair", "armchair", "bench", "bed"}
 
 # SAM 3 text prompt -> canonical class (the class names room_twin.py knows).
 SAM3_PROMPTS = {
@@ -205,6 +206,11 @@ instance = np.zeros((H, W), np.int32)
 objects = []
 min_px = max(80, int(0.0002 * W * H))
 cands = sorted((f for f in found if f["class"] not in SEM), key=lambda f: (-f["score"], -f["mask"].sum()))
+# A seat's own cushions lie inside the seat's mask (a loose one is left out of it). They are part of the seat: counted
+# on their own they would cover most of it, and a seat half hidden behind another chair would be dropped below.
+seats = [f["mask"] for f in cands if f["class"] in SEATS]
+cands = [f for f in cands if f["raw"] not in ("cushion", "pillow")
+         or not any((f["mask"] & s).sum() >= 0.9 * f["mask"].sum() for s in seats)]
 for f in cands:
     m = f["mask"]
     if m.sum() < min_px * (5 if f["raw"] == "cloth" else 1):      # "cloth" also finds scraps

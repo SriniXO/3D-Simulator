@@ -481,7 +481,7 @@ function furnitureParts(f) {
     for (const b of (f.boards || [])) parts.push({ size: [w - 2 * t, t, d - t], offset: [0, b - t / 2, t / 2] });
     return parts;
   }
-  return [{ size: [w, h, d], offset: [0, h / 2, 0] }]; // plain box
+  return [{ size: [w, h, d], offset: [0, h / 2, 0], visible: !f.hidden }]; // plain box; hidden = holds something up inside a chair
 }
 
 function hexColor(c, fallback) {
@@ -503,7 +503,7 @@ function createSim(sceneData, render, gMag = state.g) {
     { size: [W, T, D], offset: [0, H + T / 2, 0], visible: false },
   ], 0x555555);
   for (const f of sceneData.furniture || [])
-    addRoomBody(S, f.position, f.yaw, furnitureParts(f), hexColor(f.color, f.kind === 'shelf' ? 0xa98d6b : 0xb89b78), render ? meshFor(f) : null);
+    addRoomBody(S, f.position, f.yaw, furnitureParts(f), hexColor(f.color, f.kind === 'shelf' ? 0xa98d6b : 0xb89b78), render && !f.hidden ? meshFor(f) : null);
   for (const o of sceneData.objects || []) addObject(S, o);
   // The virtual robot fingertip: a kinematic ball, parked far below the floor until a push starts.
   const pb = S.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(PARK.x, PARK.y, PARK.z));

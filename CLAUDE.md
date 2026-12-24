@@ -35,6 +35,9 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
   SAM 3.
 - The SAM 3D step that fits each mesh to the photo was checked only on saved results, not yet inside Kaggle.
 - `OBJ_MAX_ACTORS` is now 6, so that small items such as a laptop and a bottle get real meshes. Not run yet.
+- Half-hidden things (2026-12-24): a seat keeps its own cushions, a chair with hidden legs stands on the floor, and SAM 3D gets
+  each object without its neighbours (`alone` in `local-gpu/sam3d/room_meshes.py`, not for chairs, sofas and tables). Shapes were
+  checked on one photo on the PC. The Kaggle SAM 3D notebook doesn't have `alone`. Hidden parts are still SAM 3D's guess.
 - SAM 3D Body (people) and the notebook's bus sample have never been run.
 - The Kaggle notebook lost mesh colours when it simplified a mesh. Fixed 2026-12-23, checked outside Kaggle only.
 - SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `phase1/seg_indoor_stage.py`). `cloth` was added for a
@@ -67,6 +70,7 @@ internet, because three.js and Rapier load from jsDelivr. There is no build step
 python helper/tests/test_room_helper.py
 python phase1/tests/test_room_shapes.py
 python phase1/tests/test_tall_furniture.py
+python phase1/tests/test_hidden_chair.py
 ```
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the Phase 1 notebook and runs the two `phase1/`
@@ -92,6 +96,7 @@ on the PC without asking, and keep it awake during them.
   two lines in that form.
 - **`room_scene.json` is shared** by the notebooks and `docs/`. Add keys if needed, but
   don't rename or remove existing ones.
+- **`hidden: true` on a furniture item** (a block under something that lies in a chair) means: physics yes, drawing no.
 - **Meshes change only the look.** Physics always uses the simple shape.
 - **`docs/` is the live website.** A push to `main` updates it.
 

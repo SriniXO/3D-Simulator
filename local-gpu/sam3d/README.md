@@ -21,6 +21,8 @@ bash make_meshes.sh desk ../runs/<room>.zip ../runs/<out> --max_actors 12 --min_
 
 `desk.log` shows the progress. Meshes and `scene_meshes.json` land in `../runs/<out>/result`. Zip that folder and open it in the simulator together with the room zip. The PC must not sleep while it runs.
 
+SAM 3D also sees what is around an object, so a bag in a chair came out with chair colour on its back. The script therefore blanks the neighbours and fills in a strip that something nearer covers, except for chairs, sofas, beds, tables and shelves. `--keep_neighbours` turns this off.
+
 `--labels cup` does only some objects. `place.py <run folder>` redoes only the placement, `view.py in.glb out.png` draws a mesh from four sides, and `test_extract.py` compares the low-memory surface step with Meta's. Run those three through `wsl.sh`.
 
 ## Measured

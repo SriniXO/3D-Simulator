@@ -12,12 +12,15 @@ ap.add_argument("--max_actors", type=int, default=6)
 ap.add_argument("--min_pixels", type=int, default=1500)
 ap.add_argument("--steps", type=int, default=25)
 ap.add_argument("--seed", type=int, default=42)
+ap.add_argument("--keep_neighbours", action="store_true", help="give SAM 3D the photo as it is, with the things around each object")
 ap.add_argument("--limit_gb", type=float, default=5.0, help="hard cap: going over it is an error, never a silent spill to RAM")
 a = ap.parse_args()
 t_all = time.time()
 
+import cv2
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 import lowmem, torch
 from adapter import room_to_phase0
 from pytorch3d.transforms import quaternion_to_matrix
@@ -37,7 +40,6 @@ dz = np.load(p0 / "depth" / "depth.npz"); Z, sky = dz["depth"].astype(np.float32
 uu, vv = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
 P = np.stack([(uu - cam["cx"]) * Z / cam["f_px"], (vv - cam["cy"]) * Z / cam["f_px"], Z], -1)
 P[sky | ~np.isfinite(Z) | (Z <= 0.1)] = np.nan
-pointmap = torch.from_numpy(P * np.array([-1, -1, 1], np.float32))      # PyTorch3D camera frame
 
 labels = set(filter(None, a.labels.split(",")))
 one_each = {x["id"]: x for x in reversed(scene["actors"])}.values()      # a sofa and its back are one object in the photo
@@ -46,6 +48,50 @@ todo = sorted((x for x in one_each if (not labels or x["label"] in labels) and x
 print("in the room:", [(x["id"], x["label"], x["pixels"]) for x in scene["actors"]])
 print("to do:", [(x["id"], x["label"]) for x in todo], flush=True)
 
+OPEN = {"chair", "armchair", "stool", "bench", "sofa", "bed", "table", "shelf"}      # you can see through or past parts of these
+
+
+def alone(aid):
+    """The photo, mask and points for one object without the things around it.
+
+    SAM 3D sees a square of the photo around the object, not only the object. A bag in a chair came out with a
+    chair-coloured shell. So other objects become grey, and a strip that something nearer covers in the middle of this
+    object (a chair's arm across the bag) is filled in from both sides. Not for OPEN things: their gaps would be filled."""
+    own = instance == aid
+    own_z = np.median(Z[own])
+    others, front = np.zeros_like(own), np.zeros_like(own)
+    for j in np.unique(instance):
+        if j not in (0, aid):
+            m = instance == j
+            others |= m
+            if np.median(Z[m]) < 1.1 * own_z:
+                front |= m
+    k = lambda n: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (n, n))
+    grow = lambda m, n: cv2.dilate(m.astype(np.uint8), k(n)).astype(bool)
+    pic, pts, mask = rgb.copy(), P.copy(), own.copy()
+    ys, xs = np.nonzero(own)
+    reach = max(3, int(0.35 * min(np.ptp(ys), np.ptp(xs)))) | 1
+    y0, y1, x0, x1 = max(ys.min() - reach, 0), ys.max() + reach, max(xs.min() - reach, 0), xs.max() + reach
+    part = own[y0:y1, x0:x1].astype(np.uint8)
+    pad = cv2.copyMakeBorder(part, reach, reach, reach, reach, cv2.BORDER_CONSTANT)
+    closed = cv2.morphologyEx(pad, cv2.MORPH_CLOSE, k(reach))[reach:-reach, reach:-reach].astype(bool)
+    hole = np.zeros_like(own)
+    hole[y0:y1, x0:x1] = closed & ~own[y0:y1, x0:x1] & grow(front, 5)[y0:y1, x0:x1]
+    # pixels at the edge carry the neighbour's colour, so they and the hole get the colour from further inside
+    inner = own & ~grow(others, 13)
+    if inner.sum() > 0.3 * own.sum():
+        _, (iy, ix) = ndimage.distance_transform_edt(~inner, return_indices=True)
+        fill = hole | (own & grow(others, 9))
+        pic[fill] = cv2.medianBlur(rgb, 7)[iy[fill], ix[fill]]
+        z = Z[iy[hole], ix[hole]]
+        pts[hole] = np.stack([(uu[hole] - cam["cx"]) * z / cam["f_px"], (vv[hole] - cam["cy"]) * z / cam["f_px"], z], -1)
+        mask |= hole
+    gone = grow(others, 5) & ~mask
+    pic[gone] = 128
+    pts[gone] = np.nan
+    return pic, mask, pts
+
+
 here = Path.home() / "sam3d" / "ckpt"
 pipe = lowmem.LowMemPipeline(here / "raw", here / "parts", steps=a.steps)
 obj = work / "objects"; obj.mkdir()
@@ -53,9 +99,11 @@ results = []
 for act in todo:
     t = time.time(); pipe.stats = {}
     try:
-        rgba = np.concatenate([rgb, ((instance == act["id"]) * 255).astype(np.uint8)[..., None]], -1)
+        pic, mask, pts = (rgb, instance == act["id"], P) if a.keep_neighbours or act["label"] in OPEN else alone(act["id"])
+        rgba = np.concatenate([pic, (mask * 255).astype(np.uint8)[..., None]], -1)
         o = pipe.run(rgba, None, a.seed, with_mesh_postprocess=False, with_texture_baking=False, use_vertex_color=True,
-                     pointmap=pointmap, decode_formats=["mesh"])
+                     pointmap=torch.from_numpy(pts * np.array([-1, -1, 1], np.float32)),      # PyTorch3D camera frame
+                     decode_formats=["mesh"])
         rm = o["raw_mesh"]
         scl = o["scale"].float().cpu().expand(-1, 3) if o["scale"].shape[-1] == 1 else o["scale"].float().cpu()
         quat, trans = o["rotation"].float().cpu(), o["translation"].float().cpu()

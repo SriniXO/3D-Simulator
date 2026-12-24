@@ -91,6 +91,8 @@ def class_info(c):
     return CLASSES.get(c, CLASSES["object"])
 
 
+CHAIRS = ("chair", "armchair", "stool", "bench")
+
 # Sofas and beds are modelled as a seat (height) plus a back rest (thickness) along the far side.
 SEAT_BACK = {"sofa": (0.45, 0.22)}
 
@@ -658,6 +660,8 @@ def place_on_supports(dyn, furniture, notes, log, walls=()):
                        "position": [x, 0.0, z], "yaw": o.get("yaw", 0), "movable": False,
                        "found_by": f"added under {o['label']}: it was seen {y:.2f} m above the floor with "
                                    "nothing detected under it"}
+                if any(p["class"] in CHAIRS and y < h_of(p) and inside_frac(A, obb(p)) >= 0.25 for p in placed):
+                    sup["hidden"] = True       # it lies in a chair: physics needs the block, the picture does not
                 furniture.append(sup); by_label[sup["label"]] = sup
                 best = (y, sup, sup["label"])
                 log(f"{o['label']} floats {y:.2f} m above the floor with nothing under it: "
@@ -991,6 +995,12 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
             other = instance[below, cols]
             nearer = (other != ob["id"]) & (other > 0) & (depth[below, cols] < depth[low, cols] - 0.1)
             bottom_unseen = bool(nearer.mean() > 0.5)
+            z_own = np.median(depth[m])
+            front = [i for i in np.unique(other) if i not in (0, ob["id"])
+                     and np.median(depth[(instance == i) & valid]) < z_own - 0.1]
+            if ob["class"] in CHAIRS and 0.05 < bottom < 0.9 and np.isin(other, front).mean() > 0.2:
+                notes.append(f"{ob['label']}: legs hidden behind something nearer, extended down to the floor.")
+                bottom = 0.0; hgt = top; bottom_unseen = True
         if full[-2:].any() and bottom > 0.05:
             notes.append(f"{ob['label']}: bottom is outside the photo, extended down to the floor.")
             bottom = 0.0; hgt = top
