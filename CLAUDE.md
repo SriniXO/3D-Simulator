@@ -41,6 +41,8 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 - SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `room-reconstruction/seg_indoor_stage.py`). On the PC, Qwen3.5-2B adds words
   per photo (`local-gpu/scripts/word_list.py`, 2026-12-24, four photos); without its download only the fixed list is used. `cloth` was added for a
   sheet (2026-12-23) and checked on three photos on the PC, not on Kaggle.
+- The helper leaves out small things (under 0.3 m) that the photo's edge cuts off and that got no real shape (`leftovers` in
+  `helper/room_helper.py`, 2026-12-24). Checked on saved rooms, not yet on a new photo. A room without any SAM 3D shapes keeps them.
 - Mass and friction are guesses per object type (`CLASSES` in `room-reconstruction/room_twin.py`), so "too heavy" is a guess too.
 
 ## What's next
