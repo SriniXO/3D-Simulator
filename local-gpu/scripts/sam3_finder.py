@@ -24,6 +24,7 @@ def load(*a, **k):
         words = sys.modules["__main__"].SAM3_PROMPTS        # the stage script's own table, in memory only
         for w in [w for w, c in words.items() if c == "floor"]:
             del words[w]                                    # a floor seen past the desk is not the ground here
+        words.pop("small object", None)                     # not tried on desk close-ups
         words.update(DESK, table="floor", desk="floor")
     m = _load(*a, **k)
     for x in m.modules():

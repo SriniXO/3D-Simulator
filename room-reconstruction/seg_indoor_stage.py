@@ -19,6 +19,7 @@ SEM = {"floor": 1, "wall": 2, "ceiling": 3}
 # "wall" segment. Such classes get a second chance at a lower score if their mask is large.
 BIG_FURNITURE = {"wardrobe", "cabinet", "shelf", "refrigerator"}
 PRINTED = {"calendar", "picture"}      # flat things with pictures on them
+ANY_SMALL, ANY_SMALL_SCORE = "small object", 0.8      # finds small things nobody has a word for; the named finds go first
 EXTRA_SCORE = 0.6                       # for --words: nobody checked those words, so SAM 3 must be surer
 SEATS = {"sofa", "chair", "armchair", "bench", "bed"}
 
@@ -37,6 +38,7 @@ SAM3_PROMPTS = {
     "computer monitor": "monitor", "television": "monitor", "pillow": "soft", "cushion": "soft",
     "clock": "clock", "fan": "fan", "ball": "ball", "microwave": "microwave", "toy": "soft", "cloth": "soft",
     "window sill": "ledge", "rolled paper": "roll", "wall calendar": "calendar",
+    "small object": "small thing",
 }
 
 # ADE20K label (first name before ',' or ';', lower-case) -> canonical class.
@@ -117,6 +119,8 @@ def run_sam3():
         for m, s in zip(res["masks"], res["scores"]):
             m = np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)
             if prompt in extra and float(s) < EXTRA_SCORE:
+                continue
+            if prompt == ANY_SMALL and (float(s) < ANY_SMALL_SCORE or m.mean() > 0.02):
                 continue
             low = float(s) < a.score
             if low and m.mean() < a.rescue_min_area:
@@ -213,7 +217,7 @@ for f in sorted((f for f in found if f["class"] in SEM), key=lambda f: f["score"
 instance = np.zeros((H, W), np.int32)
 objects = []
 min_px = max(80, int(0.0002 * W * H))
-cands = sorted((f for f in found if f["class"] not in SEM), key=lambda f: (-f["score"], -f["mask"].sum()))
+cands = sorted((f for f in found if f["class"] not in SEM), key=lambda f: (f["raw"] == ANY_SMALL, -f["score"], -f["mask"].sum()))
 # A seat's own cushions lie inside the seat's mask (a loose one is left out of it). They are part of the seat: counted
 # on their own they would cover most of it, and a seat half hidden behind another chair would be dropped below.
 seats = [f["mask"] for f in cands if f["class"] in SEATS]

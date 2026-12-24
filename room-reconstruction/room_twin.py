@@ -88,6 +88,7 @@ CLASSES = {
     "roll":         _c("object", "box", 150, 0.05, 1, 0.5, 0.05, "paper", (0.15, 0.04, 0.1), 1.2),
     "power strip":  _c("object", "box", 400, 0.1, 1, 0.5, 0.05, "plastic", (0.15, 0.03, 0.06), 0.6),
     "scale":        _c("object", "box", 300, 0.5, 4, 0.5, 0.05, "glass/plastic", (1.0, 0.2, 0.35), 0.45),
+    "small thing":  _c("object", "box", 200, 0.03, 2, 0.5, 0.05, "unknown", (0.7, 0.02, 0.2), 0.6),      # found as "small object"
     "barrel":       _c("object", "cylinder", 150, 5, 40, 0.5, 0.05, "plastic", (1.0, 0.4, 0.8), 1.2),
     "object":       _c("object", "box", 300, 0.2, 20, 0.5, 0.05, "unknown", (0.8, 0.05, 0.6), 1.5),
 }
@@ -511,7 +512,7 @@ def _clamp_into(o, sup, margin=0.01):
 
 
 HANGS = {"calendar", "picture"}                      # on the wall if one is near, also when a sofa back ends just under it
-WALL_MOUNTABLE = {"monitor", "clock", "fan", "power strip"} | HANGS      # TVs, clocks and wall fans often hang on the wall
+WALL_MOUNTABLE = {"monitor", "clock", "fan", "power strip", "small thing"} | HANGS      # TVs, clocks and wall fans often hang on the wall
 
 
 def wall_gap(o, walls):
@@ -558,6 +559,8 @@ def merge_duplicates(furniture, dyn, notes, log):
                     if a is b or a not in lst or b not in lst:
                         continue
                     ca, cb = a["class"], b["class"]
+                    if ca == cb == "small thing":        # not the same kind of thing, just both small
+                        continue
                     if ca != cb and not (group.get(ca) and group.get(ca) == group.get(cb)):
                         continue
                     if "kind" in a and (a.get("kind") == "table" or b.get("kind") == "table") and ca != cb:
