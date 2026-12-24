@@ -54,6 +54,7 @@ CLASSES = {
     "appliance":    _c("furniture", "box", 200, 20, 100, 0.4, 0.05, "metal", (0.9, 0.5, 0.7), 1.5),
     "bathtub":      _c("furniture", "box", 150, 30, 150, 0.4, 0.05, "ceramic", (0.5, 0.6, 0.9), 2.0),
     "fixture":      _c("furniture", "box", 300, 10, 100, 0.5, 0.05, "ceramic", (0.8, 0.3, 0.8), 2.0),
+    "ledge":        _c("furniture", "box", 300, 2, 80, 0.5, 0.05, "stone", (0.1, 0.1, 0.3), 4.0),
     # dynamic objects
     "chair":        _c("object", "box", 30, 2, 15, 0.5, 0.05, "wood/plastic", (1.0, 0.4, 0.6), 1.2),
     "armchair":     _c("object", "box", 60, 10, 40, 0.7, 0.10, "fabric", (1.0, 0.6, 0.95), 1.4),
@@ -82,6 +83,11 @@ CLASSES = {
     "ball":         _c("object", "sphere", 120, 0.05, 1, 0.7, 0.75, "rubber", (1.0, 0.05, 0.4), 0.5),
     "microwave":    _c("object", "box", 250, 8, 20, 0.5, 0.05, "metal", (0.8, 0.3, 0.5), 0.8),
     "tray":         _c("object", "box", 300, 0.2, 2, 0.4, 0.05, "plastic", (0.7, 0.2, 0.5), 0.7),
+    "calendar":     _c("object", "box", 100, 0.05, 1, 0.5, 0.05, "paper", (0.03, 0.01, 0.03), 1.2),
+    "picture":      _c("object", "box", 300, 0.2, 10, 0.5, 0.05, "wood/glass", (0.05, 0.02, 0.05), 2.0, True),
+    "roll":         _c("object", "box", 150, 0.05, 1, 0.5, 0.05, "paper", (0.15, 0.04, 0.1), 1.2),
+    "power strip":  _c("object", "box", 400, 0.1, 1, 0.5, 0.05, "plastic", (0.15, 0.03, 0.06), 0.6),
+    "scale":        _c("object", "box", 300, 0.5, 4, 0.5, 0.05, "glass/plastic", (1.0, 0.2, 0.35), 0.45),
     "barrel":       _c("object", "cylinder", 150, 5, 40, 0.5, 0.05, "plastic", (1.0, 0.4, 0.8), 1.2),
     "object":       _c("object", "box", 300, 0.2, 20, 0.5, 0.05, "unknown", (0.8, 0.05, 0.6), 1.5),
 }
@@ -504,7 +510,8 @@ def _clamp_into(o, sup, margin=0.01):
     o["position"][0], o["position"][2] = float(new[0]), float(new[1])
 
 
-WALL_MOUNTABLE = {"monitor", "clock", "fan"}      # TVs, clocks and wall fans often hang on the wall
+HANGS = {"calendar", "picture"}                      # on the wall if one is near, also when a sofa back ends just under it
+WALL_MOUNTABLE = {"monitor", "clock", "fan", "power strip"} | HANGS      # TVs, clocks and wall fans often hang on the wall
 
 
 def wall_gap(o, walls):
@@ -617,7 +624,7 @@ def place_on_supports(dyn, furniture, notes, log, walls=()):
         best = (0.0, None, "floor")
         tol_up = max(0.12, 0.6 * h)
         mountable = o.get("class") in WALL_MOUNTABLE and y > 0.6 and not o.get("_bottom_unseen")
-        for t, s, lab in surfaces():
+        for t, s, lab in surfaces() if not (o.get("class") in HANGS and mountable and wall_gap(o, walls)[0] < 0.35) else ():
             if t <= best[0] or t > y + tol_up or t < y - (0.05 if mountable else 0.3):
                 continue
             B = obb(s)
@@ -701,6 +708,8 @@ def _pairs_to_check(dyn, furniture):
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
             (ka, a), (kb, b) = items[i], items[j]
+            if ka == kb == "f" and {a["class"], b["class"]} & HANGS:
+                continue                       # a calendar on the wall behind the sofa's back
             if a.get("support") == b["label"] or b.get("support") == a["label"]:
                 continue                       # one rests on the other
             if ka == "f" and kb == "f" and (a["kind"] == "table" or b["kind"] == "table"):
@@ -1090,6 +1099,11 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
 
     # 6. Remove overlaps (depth noise, class-prior depths), keeping each object on its support,
     #    then check that nothing still interpenetrates.
+    for o in (o for o in dyn if o["class"] in CHAIRS):      # a backrest at a window ledge must fit under it, not be squeezed
+        near = dict(o, size=[o["size"][0] + 0.4, o["size"][1], o["size"][2] + 0.4])
+        for f in (f for f in furniture if f["class"] == "ledge" and sat_mtv(obb(near), obb(f))):
+            if 0 < o["position"][1] + h_of(o) - f["position"][1] < 0.12:
+                o["size"][1] = f["position"][1] - o["position"][1] - 0.005
     resolve_overlaps(dyn, furniture, log)
     overlaps = find_overlaps(dyn, furniture)
     if overlaps:

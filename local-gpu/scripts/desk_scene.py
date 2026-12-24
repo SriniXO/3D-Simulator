@@ -59,7 +59,7 @@ def rebuild(scene, depth, cam, instance, objects, rgb, log=print):
         if wall is not None and np.median(P[m][:, 2]) < wall - 0.05:
             skipped.append(ob["label"] + " (behind the wall)"); continue
         info = rt.class_info(ob["class"])
-        cyl = info["shape"] == "cylinder"
+        cyl = info.get("shape") == "cylinder"
         size, xz, yaw, y0, y1 = fit(P[m], cyl, cam_xz)
         full = instance == ob["id"]
         cut = bool(full[:2].any() or full[-2:].any() or full[:, :2].any() or full[:, -2:].any())

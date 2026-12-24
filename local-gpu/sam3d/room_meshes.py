@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 from PIL import Image
 from scipy import ndimage
-import lowmem, torch
+import looks, lowmem, torch
 from adapter import room_to_phase0
 from pytorch3d.transforms import quaternion_to_matrix
 from sam3d_objects.data.dataset.tdfy.transforms_3d import compose_transform
@@ -43,7 +43,8 @@ P[sky | ~np.isfinite(Z) | (Z <= 0.1)] = np.nan
 
 labels = set(filter(None, a.labels.split(",")))
 one_each = {x["id"]: x for x in reversed(scene["actors"])}.values()      # a sofa and its back are one object in the photo
-todo = sorted((x for x in one_each if (not labels or x["label"] in labels) and x["pixels"] >= a.min_pixels),
+todo = sorted((x for x in one_each if (not labels or x["label"] in labels) and x["pixels"] >= a.min_pixels
+               and x["label"] != "ledge"),
               key=lambda x: -x["pixels"])[: a.max_actors]
 print("in the room:", [(x["id"], x["label"], x["pixels"]) for x in scene["actors"]])
 print("to do:", [(x["id"], x["label"]) for x in todo], flush=True)
@@ -99,6 +100,12 @@ results = []
 for act in todo:
     t = time.time(); pipe.stats = {}
     try:
+        if act["label"] in looks.FLAT:      # no AI needed: a thin panel with the photo on it
+            v, f, c = looks.panel(rgb, instance == act["id"], P, cam, np.array(scene["T_cam_to_world"])[1, :3])
+            np.savez_compressed(obj / f"actor_{act['id']:02d}.npz", verts_cam=v, faces=f, colors=c)
+            results.append({"id": act["id"], "status": "ok", "seconds": round(time.time() - t, 1), "faces": len(f), "stages": {}})
+            print(act["label"], json.dumps(results[-1]), flush=True)
+            continue
         pic, mask, pts = (rgb, instance == act["id"], P) if a.keep_neighbours or act["label"] in OPEN else alone(act["id"])
         rgba = np.concatenate([pic, (mask * 255).astype(np.uint8)[..., None]], -1)
         o = pipe.run(rgba, None, a.seed, with_mesh_postprocess=False, with_texture_baking=False, use_vertex_color=True,
@@ -110,7 +117,7 @@ for act in todo:
         tfm = compose_transform(scale=scl, rotation=quaternion_to_matrix(quat), translation=trans)
         v = tfm.transform_points(torch.from_numpy(rm["vertices"]).float()[None])[0].numpy()
         np.savez_compressed(obj / f"actor_{act['id']:02d}.npz", verts_cam=(v * [-1, -1, 1]).astype(np.float32),
-                            faces=rm["faces"], colors=rm["colors"], verts_local=rm["vertices"],
+                            faces=rm["faces"], colors=looks.like_photo(rm["colors"], rgb[instance == act["id"]]), verts_local=rm["vertices"],
                             rotation=quat.numpy(), translation=trans.numpy(), scale=scl.numpy())
         results.append({"id": act["id"], "status": "ok", "seconds": round(time.time() - t, 1), "faces": len(rm["faces"]),
                         "peak_gpu_gb": max(s["peak_gb"] for s in pipe.stats.values() if isinstance(s, dict)), "stages": pipe.stats})

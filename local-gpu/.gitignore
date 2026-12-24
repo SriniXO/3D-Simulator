@@ -8,6 +8,10 @@
 !scripts/
 !scripts/sam3_finder.py
 !scripts/desk_scene.py
+!scripts/word_list.py
+!tests/
+!tests/test_word_list.py
+!tests/test_looks.py
 !sam3d/
 !sam3d/*.py
 !sam3d/*.sh

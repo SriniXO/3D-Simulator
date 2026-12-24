@@ -38,9 +38,14 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 - Half-hidden things (2026-12-24): a seat keeps its own cushions, a chair with hidden legs stands on the floor, and SAM 3D gets
   each object without its neighbours (`alone` in `local-gpu/sam3d/room_meshes.py`, not for chairs, sofas and tables). Shapes were
   checked on one photo on the PC. The Kaggle SAM 3D notebook doesn't have `alone`. Hidden parts are still SAM 3D's guess.
+- Window ledges, and calendars and pictures on a wall, are in the room since 2026-12-24. Things that lie inside a calendar's or
+  picture's outline are left out as printed. Checked on two own photos on the PC, not on Kaggle.
+  On the PC a calendar or picture gets no SAM 3D: `sam3d/looks.py` puts the photo on a thin panel. It also tones down a shape
+  that came out much brighter than the photo (a black cloth had become light grey).
 - SAM 3D Body (people) and the notebook's bus sample have never been run.
 - The Kaggle notebook lost mesh colours when it simplified a mesh. Fixed 2026-12-23, checked outside Kaggle only.
-- SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `phase1/seg_indoor_stage.py`). `cloth` was added for a
+- SAM 3 only finds what is in its word list (`SAM3_PROMPTS` in `phase1/seg_indoor_stage.py`). On the PC, Qwen3.5-2B adds words
+  per photo (`local-gpu/scripts/word_list.py`, 2026-12-24, four photos); without its download only the fixed list is used. `cloth` was added for a
   sheet (2026-12-23) and checked on three photos on the PC, not on Kaggle.
 - Mass and friction are guesses per object type (`CLASSES` in `phase1/room_twin.py`), so "too heavy" is a guess too.
 
@@ -71,6 +76,9 @@ python helper/tests/test_room_helper.py
 python phase1/tests/test_room_shapes.py
 python phase1/tests/test_tall_furniture.py
 python phase1/tests/test_hidden_chair.py
+python phase1/tests/test_on_walls.py
+python local-gpu/tests/test_word_list.py      # needs Pillow
+python local-gpu/tests/test_looks.py
 ```
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the Phase 1 notebook and runs the two `phase1/`

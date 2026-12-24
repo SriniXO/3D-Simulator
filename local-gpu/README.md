@@ -34,6 +34,17 @@ Mask2Former misses things such as laptops and bottles. SAM 3 finds them:
 
 It needs access to [facebook/sam3](https://huggingface.co/facebook/sam3) and a Hugging Face token in the `HF_TOKEN` environment variable. The model (3.4 GB) downloads during the first run. `scripts/sam3_finder.py` keeps it small: it peaks at 1.9 GB and takes 11 to 14 s.
 
+### Let an AI say what to look for
+
+SAM 3 finds only what it is asked for. A small vision model can look at the photo first and add its own words to the fixed list. Download it once (4.6 GB, no access request):
+
+```powershell
+$env:HF_HOME = "$PWD\cache\hf"
+.venv\Scripts\hf.exe download Qwen/Qwen3.5-2B
+```
+
+After that, `--finder sam3` and the photo button use it by themselves; `--no-word-list` turns it off, and `--desk` never uses it. It takes 15 to 25 s and 4.4 GB on the GPU, before SAM 3 starts. It only suggests: a word counts when SAM 3 finds it with a score of at least 0.6. It still misses things. It ran on four photos. On three own ones it added a weighing scale, towel, keyboard, mouse and power strip, but never named a window ledge, so that is in the fixed list.
+
 For a close-up of a desk with no floor in view, add `--desk`. The desk top becomes the ground, and small things such as a keyboard, a mouse and a cup are measured at desk scale. The front edge of the desk is not known there, so "may fall" results mean nothing in such a scene.
 
 ## Measured

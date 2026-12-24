@@ -18,6 +18,8 @@ SEM = {"floor": 1, "wall": 2, "ceiling": 3}
 # Big furniture is often scored low (a plain white wardrobe looks like wall) and then lost to the
 # "wall" segment. Such classes get a second chance at a lower score if their mask is large.
 BIG_FURNITURE = {"wardrobe", "cabinet", "shelf", "refrigerator"}
+PRINTED = {"calendar", "picture"}      # flat things with pictures on them
+EXTRA_SCORE = 0.6                       # for --words: nobody checked those words, so SAM 3 must be surer
 SEATS = {"sofa", "chair", "armchair", "bench", "bed"}
 
 # SAM 3 text prompt -> canonical class (the class names room_twin.py knows).
@@ -34,6 +36,7 @@ SAM3_PROMPTS = {
     "book": "book", "lamp": "lamp", "potted plant": "plant", "laptop": "laptop",
     "computer monitor": "monitor", "television": "monitor", "pillow": "soft", "cushion": "soft",
     "clock": "clock", "fan": "fan", "ball": "ball", "microwave": "microwave", "toy": "soft", "cloth": "soft",
+    "window sill": "ledge", "rolled paper": "roll", "wall calendar": "calendar",
 }
 
 # ADE20K label (first name before ',' or ';', lower-case) -> canonical class.
@@ -72,6 +75,7 @@ ap.add_argument("--rescue-score", type=float, default=0.15,
 ap.add_argument("--rescue-min-area", type=float, default=0.015, help="fraction of the photo a rescued mask must cover")
 ap.add_argument("--fp16", type=int, default=1, help="1 = half precision on the GPU (less memory)")
 ap.add_argument("--m2f-model", default="facebook/mask2former-swin-large-ade-panoptic")
+ap.add_argument("--words", default="", help="JSON file with extra search words for SAM 3: {word: class}")
 a = ap.parse_args()
 
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -100,7 +104,9 @@ def run_sam3():
     model = Sam3Model.from_pretrained("facebook/sam3").to(dev).eval()
     proc = Sam3Processor.from_pretrained("facebook/sam3")
     found = []
-    for prompt, cls in SAM3_PROMPTS.items():
+    extra = json.loads(Path(a.words).read_text()) if a.words else {}
+    extra = {w: c for w, c in extra.items() if w not in SAM3_PROMPTS}
+    for prompt, cls in {**SAM3_PROMPTS, **extra}.items():
         rescue = cls in BIG_FURNITURE and 0 < a.rescue_score < a.score
         inputs = proc(images=image, text=prompt, return_tensors="pt").to(dev)
         with torch.no_grad(), autocast():
@@ -110,6 +116,8 @@ def run_sam3():
             target_sizes=inputs.get("original_sizes").tolist())[0]
         for m, s in zip(res["masks"], res["scores"]):
             m = np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)
+            if prompt in extra and float(s) < EXTRA_SCORE:
+                continue
             low = float(s) < a.score
             if low and m.mean() < a.rescue_min_area:
                 continue                 # low-score big-furniture masks only count when they are large
@@ -211,6 +219,10 @@ cands = sorted((f for f in found if f["class"] not in SEM), key=lambda f: (-f["s
 seats = [f["mask"] for f in cands if f["class"] in SEATS]
 cands = [f for f in cands if f["raw"] not in ("cushion", "pillow")
          or not any((f["mask"] & s).sum() >= 0.9 * f["mask"].sum() for s in seats)]
+# A plant printed on a calendar is not a plant.
+flat = [f["mask"] for f in cands if f["class"] in PRINTED]
+cands = [f for f in cands if f["class"] in PRINTED
+         or not any((f["mask"] & p).sum() >= 0.9 * f["mask"].sum() for p in flat)]
 for f in cands:
     m = f["mask"]
     if m.sum() < min_px * (5 if f["raw"] == "cloth" else 1):      # "cloth" also finds scraps

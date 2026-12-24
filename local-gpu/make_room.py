@@ -28,6 +28,7 @@ ap.add_argument("--finder", default="mask2former", choices=["mask2former", "sam3
                 help="sam3 also finds small things such as laptops and bottles; needs HF_TOKEN for its first download")
 ap.add_argument("--desk", action="store_true",
                 help="close-up of a desk top with no floor in view: the desk top is the ground (needs --finder sam3)")
+ap.add_argument("--no-word-list", action="store_true", help="don't let the AI suggest search words")
 a = ap.parse_args()
 if a.desk and a.finder != "sam3":
     ap.error("--desk needs --finder sam3")
@@ -121,10 +122,20 @@ times = {}
 times["depth"] = stage("Depth", [sys.executable, HERE / "tmp" / "depth_stage.py", "--image", OUT / "image.png",
                                  "--camera", OUT / "camera.json", "--out", OUT / "depth", "--model", DEPTH_MODEL,
                                  "--process-res", a.process_res])
+# An AI looks at the photo and suggests search words. Only if its model was downloaded (see README.md); SAM 3's own list always works.
+extra = []
+if a.finder == "sam3" and not a.desk and not a.no_word_list and any(
+        Path(os.environ["HF_HOME"], "hub", "models--Qwen--Qwen3.5-2B", "snapshots").glob("*/*.safetensors")):
+    try:
+        times["words"] = stage("Listing what is in the photo", [sys.executable, HERE / "scripts" / "word_list.py", "--image",
+                                                                OUT / "image.png", "--out", OUT / "words.json"])
+        extra = ["--words", OUT / "words.json"]
+    except SystemExit as err:
+        print(f"   {err}; going on with the fixed list")
 times["segmentation"] = stage("Finding objects", [sys.executable, HERE / "scripts" / "sam3_finder.py" if a.finder == "sam3"
                                                   else REPO / "phase1" / "seg_indoor_stage.py",
                                                   "--image", OUT / "image.png", "--out", OUT / "segmentation",
-                                                  "--backend", a.finder, "--m2f-model", M2F_MODEL])
+                                                  "--backend", a.finder, "--m2f-model", M2F_MODEL, *extra])
 
 t0 = time.time()
 sys.dont_write_bytecode = True
