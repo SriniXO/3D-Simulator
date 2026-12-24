@@ -42,8 +42,14 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
   per photo (`local-gpu/scripts/word_list.py`, 2026-12-24, four photos); without its download only the fixed list is used. `cloth` was added for a
   sheet (2026-12-23) and checked on three photos on the PC, not on Kaggle.
 - Small things nobody has a word for: SAM 3 is also asked for "small object" (`ANY_SMALL` in `seg_indoor_stage.py`, 2026-12-24). They
-  are called "small thing". Checked on three photos on the PC, not on Kaggle and not with `--desk`, where it is off. Those under
+  are called "small thing". On the PC, when Qwen is there, `--zoom` searches six enlarged parts of the photo as well, with a lower
+  score, and `local-gpu/scripts/name_things.py` then shows each find to Qwen up close: it names what it recognises (two of three
+  crops must agree) and drops handles and buttons. Adds 35 to 55 s. Checked on four photos on the PC by hand, not through the
+  photo button, not on Kaggle and not with `--desk`, where it is off. Things under
   800 pixels stay simple boxes in the photo button, and a flat one on a sofa can be hidden inside the sofa's shape.
+- Windows (2026-12-24): a flat panel on the wall with the photo on it, not an opening. SAM 3's "window" stays wall for the wall
+  fitting and is also noted as an object; `window_on_wall` in `room_twin.py` puts it on the wall, because depth on glass is wrong.
+  Checked on two photos of one room on the PC. On Kaggle it would be a plain coloured panel (not run). Doors are still just wall.
 - The helper leaves out small things (under 0.3 m) that the photo's edge cuts off and that got no real shape (`leftovers` in
   `helper/room_helper.py`, 2026-12-24). Checked on saved rooms, not yet on a new photo. A room without any SAM 3D shapes keeps them.
 - Mass and friction are guesses per object type (`CLASSES` in `room-reconstruction/room_twin.py`), so "too heavy" is a guess too.
@@ -77,6 +83,7 @@ python room-reconstruction/tests/test_hidden_chair.py
 python room-reconstruction/tests/test_on_walls.py
 python local-gpu/tests/test_word_list.py      # needs Pillow
 python local-gpu/tests/test_looks.py
+python local-gpu/tests/test_name_things.py  # needs Pillow
 ```
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the room notebook and runs the two `room-reconstruction/`

@@ -108,6 +108,8 @@ else:
             f35, source = float(f35) * 8.4, "exif_focal_x8.4"
 f35 = float(f35)
 img = ImageOps.exif_transpose(img).convert("RGB")
+large = img                      # for looking closer at small things; more would only cost time
+large.thumbnail((3840, 3840), Image.LANCZOS)
 s = min(1.0, 1280 / max(img.size))
 W, H = (int(round(img.width * s)) // 2 * 2, int(round(img.height * s)) // 2 * 2)
 img = img.resize((W, H), Image.LANCZOS)
@@ -123,19 +125,28 @@ times["depth"] = stage("Depth", [sys.executable, HERE / "tmp" / "depth_stage.py"
                                  "--camera", OUT / "camera.json", "--out", OUT / "depth", "--model", DEPTH_MODEL,
                                  "--process-res", a.process_res])
 # An AI looks at the photo and suggests search words. Only if its model was downloaded (see README.md); SAM 3's own list always works.
-extra = []
+extra, LARGE = [], HERE / "tmp" / "large_photo.png"
 if a.finder == "sam3" and not a.desk and not a.no_word_list and any(
         Path(os.environ["HF_HOME"], "hub", "models--Qwen--Qwen3.5-2B", "snapshots").glob("*/*.safetensors")):
     try:
         times["words"] = stage("Listing what is in the photo", [sys.executable, HERE / "scripts" / "word_list.py", "--image",
                                                                 OUT / "image.png", "--out", OUT / "words.json"])
-        extra = ["--words", OUT / "words.json"]
+        large.save(LARGE)
+        extra = ["--words", OUT / "words.json", "--zoom", LARGE]
     except SystemExit as err:
         print(f"   {err}; going on with the fixed list")
 times["segmentation"] = stage("Finding objects", [sys.executable, HERE / "scripts" / "sam3_finder.py" if a.finder == "sam3"
                                                   else REPO / "room-reconstruction" / "seg_indoor_stage.py",
                                                   "--image", OUT / "image.png", "--out", OUT / "segmentation",
                                                   "--backend", a.finder, "--m2f-model", M2F_MODEL, *extra])
+if extra:                        # what was found while zooming in gets a name, and handles, buttons and the like are left out
+    look = [sys.executable, HERE / "scripts" / "name_things.py", "--image", LARGE, "--found", OUT / "segmentation"]
+    try:
+        times["names"] = stage("Looking closer at small things", look)
+    except SystemExit as err:
+        print(f"   {err}; keeping only the sure finds, without names")
+        stage("Keeping the sure finds", look + ["--no-ai"])
+    LARGE.unlink(missing_ok=True)
 
 t0 = time.time()
 sys.dont_write_bytecode = True

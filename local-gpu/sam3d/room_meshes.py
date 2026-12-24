@@ -45,7 +45,9 @@ labels = set(filter(None, a.labels.split(",")))
 one_each = {x["id"]: x for x in reversed(scene["actors"])}.values()      # a sofa and its back are one object in the photo
 todo = sorted((x for x in one_each if (not labels or x["label"] in labels) and x["pixels"] >= a.min_pixels
                and x["label"] != "ledge"),
-              key=lambda x: -x["pixels"])[: a.max_actors]
+              key=lambda x: -x["pixels"])
+real = [x["id"] for x in todo if x["label"] not in looks.FLAT][: a.max_actors]      # flat ones need no AI, so they take nobody's place
+todo = [x for x in todo if x["label"] in looks.FLAT or x["id"] in real]
 print("in the room:", [(x["id"], x["label"], x["pixels"]) for x in scene["actors"]])
 print("to do:", [(x["id"], x["label"]) for x in todo], flush=True)
 
@@ -101,7 +103,8 @@ for act in todo:
     t = time.time(); pipe.stats = {}
     try:
         if act["label"] in looks.FLAT:      # no AI needed: a thin panel with the photo on it
-            v, f, c = looks.panel(rgb, instance == act["id"], P, cam, np.array(scene["T_cam_to_world"])[1, :3])
+            T = np.array(scene["T_cam_to_world"])
+            v, f, c = looks.panel(rgb, instance == act["id"], P, cam, T[1, :3], plane=looks.on_wall(act, T) if act["label"] == "window" else None)
             np.savez_compressed(obj / f"actor_{act['id']:02d}.npz", verts_cam=v, faces=f, colors=c)
             results.append({"id": act["id"], "status": "ok", "seconds": round(time.time() - t, 1), "faces": len(f), "stages": {}})
             print(act["label"], json.dumps(results[-1]), flush=True)

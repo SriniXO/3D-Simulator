@@ -74,5 +74,6 @@ Fine for research and a portfolio, not for a commercial product without checking
 
 - **Scale is approximate.** A single photo gives metric depth from a model's estimate, not a measurement. Without EXIF focal length the notebook assumes 30 mm.
 - **Hidden sides are invented.** The back of every object and anything behind it is guessed by the models.
+- **Windows are flat pictures on the wall**, not openings, and tiny things are often called just "small thing".
 - **Mass and friction are guessed** from the object type; a photo carries no weight.
 - **Not everything is tested.** See [What works today](#what-works-today).

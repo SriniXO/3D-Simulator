@@ -20,7 +20,9 @@ SEM = {"floor": 1, "wall": 2, "ceiling": 3}
 BIG_FURNITURE = {"wardrobe", "cabinet", "shelf", "refrigerator"}
 PRINTED = {"calendar", "picture"}      # flat things with pictures on them
 ANY_SMALL, ANY_SMALL_SCORE = "small object", 0.8      # finds small things nobody has a word for; the named finds go first
+ZOOM_SCORE = 0.6                        # for --zoom, where every small find is looked at once more afterwards
 EXTRA_SCORE = 0.6                       # for --words: nobody checked those words, so SAM 3 must be surer
+WINDOW_SCORE = 0.5
 SEATS = {"sofa", "chair", "armchair", "bench", "bed"}
 
 # SAM 3 text prompt -> canonical class (the class names room_twin.py knows).
@@ -78,6 +80,8 @@ ap.add_argument("--rescue-min-area", type=float, default=0.015, help="fraction o
 ap.add_argument("--fp16", type=int, default=1, help="1 = half precision on the GPU (less memory)")
 ap.add_argument("--m2f-model", default="facebook/mask2former-swin-large-ade-panoptic")
 ap.add_argument("--words", default="", help="JSON file with extra search words for SAM 3: {word: class}")
+ap.add_argument("--zoom", default="", help="the same photo, as large as there is: search six enlarged parts of it for small things too. "
+                                           "Finds more, also handles and buttons, so only for use with something that checks the finds")
 a = ap.parse_args()
 
 out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -120,7 +124,7 @@ def run_sam3():
             m = np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)
             if prompt in extra and float(s) < EXTRA_SCORE:
                 continue
-            if prompt == ANY_SMALL and (float(s) < ANY_SMALL_SCORE or m.mean() > 0.02):
+            if prompt == ANY_SMALL and (float(s) < (ZOOM_SCORE if a.zoom else ANY_SMALL_SCORE) or m.mean() > 0.02):
                 continue
             low = float(s) < a.score
             if low and m.mean() < a.rescue_min_area:
@@ -129,7 +133,38 @@ def run_sam3():
                           "score": float(s), "mask": m, "rescued": low})
         if len(res["masks"]):
             print(f"  '{prompt}': {len(res['masks'])}")
+    if a.zoom and ANY_SMALL in SAM3_PROMPTS:
+        found = [f for f in found if f["raw"] != ANY_SMALL] + zoom(model, proc, [f for f in found if f["raw"] == ANY_SMALL])
     return found
+
+
+def zoom(model, proc, small):
+    """Small things found in six enlarged, overlapping parts of the photo, together with those already found in the whole photo."""
+    big = Image.open(a.zoom).convert("RGB")
+    for r in range(2):
+        for c in range(3):
+            x0, y0, x1, y1 = (int(v) for v in (c * W * .3, r * H * .4, c * W * .3 + W * .4, r * H * .4 + H * .6))
+            k, q = big.width / W, big.height / H
+            part = big.crop((int(x0 * k), int(y0 * q), int(x1 * k), int(y1 * q)))
+            inputs = proc(images=part, text=ANY_SMALL, return_tensors="pt").to(dev)
+            with torch.no_grad(), autocast():
+                outputs = to_float(model(**inputs))
+            res = proc.post_process_instance_segmentation(outputs, threshold=ZOOM_SCORE, mask_threshold=0.5,
+                                                          target_sizes=[(y1 - y0, x1 - x0)])[0]
+            for m, s in zip(res["masks"], res["scores"]):
+                m = np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)
+                cut = (x0 > 0 and m[:, :2].any()) or (x1 < W and m[:, -2:].any()) or (y0 > 0 and m[:2].any()) or (y1 < H and m[-2:].any())
+                if cut or not m.any() or m.sum() > 0.02 * W * H:       # a neighbouring part has it whole
+                    continue
+                full = np.zeros((H, W), bool)
+                full[y0:y1, x0:x1] = m
+                small.append({"class": SAM3_PROMPTS[ANY_SMALL], "raw": ANY_SMALL, "score": float(s), "mask": full, "rescued": False})
+    best = []
+    for f in sorted(small, key=lambda f: -f["score"]):
+        if not any((f["mask"] & b["mask"]).sum() > 0.4 * min(f["mask"].sum(), b["mask"].sum()) for b in best):
+            best.append(f)
+    print(f"  '{ANY_SMALL}' with zoom: {len(best)}")
+    return best
 
 
 def ade_name(label):
@@ -258,6 +293,22 @@ for f in cands:
                     "score": round(f["score"], 3), "pixels": int(free.sum()), "rescued": bool(f.get("rescued")),
                     "bbox_xyxy": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]})
 semantic[instance > 0] = 0
+
+# Windows count as wall above. They are also noted on their own, after everything that stands in front of them,
+# so that the room can show them on the wall.
+panes = []
+for f in sorted((f for f in found if f["raw"] == "window" and f["score"] >= WINDOW_SCORE), key=lambda f: -f["mask"].sum()):
+    if f["mask"].mean() >= 0.005 and not any((f["mask"] & p).sum() > 0.5 * f["mask"].sum() for p in panes):
+        panes.append(f["mask"])
+        free = f["mask"] & (instance == 0) & (semantic == SEM["wall"])
+        if free.sum() < 0.3 * f["mask"].sum():
+            continue
+        oid = max([o["id"] for o in objects], default=0) + 1
+        instance[free] = oid
+        ys, xs = np.nonzero(free)
+        objects.append({"id": oid, "class": "window", "label": f"window {sum(o['class'] == 'window' for o in objects) + 1}",
+                        "raw_label": "window", "score": round(f["score"], 3), "pixels": int(free.sum()), "rescued": False,
+                        "bbox_xyxy": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]})
 print(f"{len(objects)} objects:", sorted({o['class'] for o in objects}))
 print("floor / wall / ceiling cover " + " / ".join(f"{100 * (semantic == v).mean():.0f}%" for v in (1, 2, 3)) + " of the photo")
 

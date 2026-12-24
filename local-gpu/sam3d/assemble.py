@@ -226,7 +226,7 @@ def assemble(phase0, body_dir, obj_dir, out_dir, max_faces=60000):
             v_cam, faces = z["verts_cam"].astype(float), z["faces"]
             colors = z["colors"] if len(z["colors"]) == len(v_cam) else None
             info = {"source": "sam3d_objects"}
-            if depth is not None and (instance == aid).any():
+            if depth is not None and (instance == aid).any() and label != "window":      # a window is already in its place
                 v_cam, fit = fit_pose(v_cam, faces, K, instance == aid, hidden_area(instance, depth, aid), depth, n, d,
                                       act.get("on_floor", True))
                 info["pose_fit"] = fit

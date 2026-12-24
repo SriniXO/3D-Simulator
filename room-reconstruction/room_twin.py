@@ -83,6 +83,7 @@ CLASSES = {
     "ball":         _c("object", "sphere", 120, 0.05, 1, 0.7, 0.75, "rubber", (1.0, 0.05, 0.4), 0.5),
     "microwave":    _c("object", "box", 250, 8, 20, 0.5, 0.05, "metal", (0.8, 0.3, 0.5), 0.8),
     "tray":         _c("object", "box", 300, 0.2, 2, 0.4, 0.05, "plastic", (0.7, 0.2, 0.5), 0.7),
+    "window":       _c("furniture", "box", 500, 5, 60, 0.4, 0.05, "glass", (0.02, 0.01, 0.03), 4.0),
     "calendar":     _c("object", "box", 100, 0.05, 1, 0.5, 0.05, "paper", (0.03, 0.01, 0.03), 1.2),
     "picture":      _c("object", "box", 300, 0.2, 10, 0.5, 0.05, "wood/glass", (0.05, 0.02, 0.05), 2.0, True),
     "roll":         _c("object", "box", 150, 0.05, 1, 0.5, 0.05, "paper", (0.15, 0.04, 0.1), 1.2),
@@ -533,6 +534,51 @@ def h_of(it):
     return it["size"][1] if "kind" in it else obj_dims(it)[1]
 
 
+def window_on_wall(ob, mask, cam, turn, cam_h, L, wall_px, rgb, sides, room, ceiling, log):
+    """A window as a flat panel on its wall, or None. Depth on glass is not reliable, so its own depth is not used: the wall next to
+    it in the photo says which wall it is, and the outline is put onto that wall along the lines of sight.
+    sides: {side: (where the wall was seen, where the room's wall is)}."""
+    H, W = mask.shape
+    ys, xs = np.nonzero(mask)
+    if not sides or len(ys) < 50:
+        return None
+    r = max(8, int(0.15 * max(np.ptp(ys), np.ptp(xs))))
+    ring = np.zeros_like(mask)
+    ring[max(0, ys.min() - r):ys.max() + r, max(0, xs.min() - r):xs.max() + r] = True
+    near = L[ring & ~mask & wall_px]
+    if len(near) < 50:
+        return None
+    off = {k: float(np.median(np.abs(near[:, 0 if k[0] == "x" else 2] - seen))) for k, (seen, _at) in sides.items()}
+    side = min(off, key=off.get)
+    if off[side] > 0.35:
+        log(f"{ob['label']}: no wall found around it, left out")
+        return None
+    at, ax = sides[side][1], 0 if side[0] == "x" else 2
+    ray = np.stack([(xs - cam["cx"]) / cam["f_px"], (ys - cam["cy"]) / cam["f_px"], np.ones(len(xs))], -1)
+    ray = ray * [1, -1, -1] @ turn.T
+    ok = ray[:, ax] * at > 1e-3 * abs(at)
+    if ok.mean() < 0.9:
+        return None
+    hit = ray[ok] * (at / ray[ok, ax])[:, None]
+    other = 2 - ax
+    a0, a1 = np.percentile(hit[:, other], [1, 99]); y0, y1 = np.percentile(hit[:, 1] + cam_h, [1, 99])
+    lo, hi = (room[2], room[3]) if ax == 0 else (room[0], room[1])
+    a0, a1, y0, y1 = max(a0, lo), min(a1, hi), max(y0, 0.0), min(y1, ceiling)
+    if a1 - a0 < 0.15 or y1 - y0 < 0.15:
+        return None
+    size, pos, thick = [0.0, float(y1 - y0), 0.0], [0.0, float(y0), 0.0], 0.012
+    size[other], size[ax] = float(a1 - a0), thick
+    pos[other], pos[ax] = float(a0 + a1) / 2, at - math.copysign(thick / 2 + 0.002, at)
+    log(f"{ob['label']} is on the wall {side}: {a1 - a0:.2f} x {y1 - y0:.2f} m, {y0:.2f} m above the floor")
+    item = {"label": ob["label"], "class": "window", "material": "glass", "confidence": round(float(ob.get("score", 1)), 2),
+            "pixels": int(mask.sum()), "mask_id": int(ob["id"]),
+            "cut_by_photo_edge": bool(mask[:2].any() or mask[-2:].any() or mask[:, :2].any() or mask[:, -2:].any()),
+            "kind": "box", "size": size, "position": pos, "yaw": 0, "movable": False, "mounted": "wall"}
+    if rgb is not None:
+        item["color"] = "#%02x%02x%02x" % tuple(int(v) for v in np.median(rgb[mask].reshape(-1, 3), axis=0))
+    return item
+
+
 def merge_duplicates(furniture, dyn, notes, log):
     """One real thing found twice (e.g. a wardrobe's upper doors and the whole wardrobe as two
     'cabinet' masks): if most of the smaller box lies inside a bigger one of a similar class, merge
@@ -711,7 +757,7 @@ def _pairs_to_check(dyn, furniture):
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
             (ka, a), (kb, b) = items[i], items[j]
-            if ka == kb == "f" and {a["class"], b["class"]} & HANGS:
+            if ka == kb == "f" and {a["class"], b["class"]} & (HANGS | {"window"}):
                 continue                       # a calendar on the wall behind the sofa's back
             if a.get("support") == b["label"] or b.get("support") == a["label"]:
                 continue                       # one rests on the other
@@ -967,7 +1013,7 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
 
     # 4. Objects and furniture from instance masks.
     furniture, dyn = [], []
-    for ob in objects:
+    for ob in [o for o in objects if o["class"] != "window"]:        # windows come last, when the walls have their place
         m = erode(instance == ob["id"]) & valid
         if m.sum() < 40:
             continue
@@ -990,8 +1036,10 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
             fit["size_xz"] = tuple(sz_)
             wdt, hgt = min(wdt, smax), min(hgt, smax); conf *= 0.5
             top = min(top, bottom + hgt) if bottom > 0.3 else min(top, smax)
-        if wdt < 0.02 or hgt < 0.01:
+        if wdt < 0.02:
             continue
+        if hgt < 0.01:                # papers on a chair, a mouse pad: flat, but there
+            hgt, top = 0.01, bottom + 0.01
         col = None
         if rgb is not None:
             c = np.median(rgb[m].reshape(-1, 3), axis=0).astype(int)
@@ -1142,6 +1190,11 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
     m_ = 0.05
     xmin = min(sides["xmin"][1], ilo[0] - m_, -0.5); xmax = max(sides["xmax"][1], ihi[0] + m_, 0.5)
     zmin = min(sides["zmin"][1], ilo[1] - m_); zmax = max(sides["zmax"][1], ihi[1] + m_, 0.6)  # 0.6 m behind camera
+    windows = [w for w in (window_on_wall(ob, instance == ob["id"], cam, Ry @ R, cam_h, L, (semantic == SEM_WALL) & valid, rgb,
+                                          {k: (bounds[k], v) for k, v in (("xmin", xmin), ("xmax", xmax), ("zmin", zmin)) if bounds[k] is not None},
+                                          (xmin, xmax, zmin, zmax), ceiling, log) for ob in objects if ob["class"] == "window") if w]
+    furniture += windows
+    notes += [f"{w['label']}: a flat panel on the wall, not an opening." for w in windows]
     room_w, room_d = xmax - xmin, zmax - zmin
     warnings_room = []
     open_sides = [k for k in ("xmin", "xmax", "zmin") if bounds[k] is None]

@@ -24,7 +24,8 @@ def load(*a, **k):
         words = sys.modules["__main__"].SAM3_PROMPTS        # the stage script's own table, in memory only
         for w in [w for w, c in words.items() if c == "floor"]:
             del words[w]                                    # a floor seen past the desk is not the ground here
-        words.pop("small object", None)                     # not tried on desk close-ups
+        for w in ("small object", "window"):                # not tried on desk close-ups
+            words.pop(w, None)
         words.update(DESK, table="floor", desk="floor")
     m = _load(*a, **k)
     for x in m.modules():
@@ -36,10 +37,13 @@ def load(*a, **k):
 
 def forward(self, pixel_values=None, **k):
     if getattr(self, "_photo", None) is None:
-        self._photo = self.get_vision_features(pixel_values=pixel_values)
+        self._pixels, self._photo = pixel_values, self.get_vision_features(pixel_values=pixel_values)
         self.vision_encoder.to("cpu")
         torch.cuda.empty_cache()
         print("  photo read, the image encoder is off the GPU", flush=True)
+    elif not torch.equal(self._pixels, pixel_values):       # a zoomed part; those come last, so the encoder can stay
+        self.vision_encoder.to(pixel_values.device)
+        self._pixels, self._photo = pixel_values, self.get_vision_features(pixel_values=pixel_values)
     return _forward(self, vision_embeds=self._photo, **k)
 
 
