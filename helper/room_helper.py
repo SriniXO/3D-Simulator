@@ -54,6 +54,7 @@ MAX_PHOTO = 40 * 1024 * 1024
 POLL_S = 20
 ACTIVE = ("uploading", "starting", "queued", "running", "downloading",   # Kaggle
           "measuring", "shaping", "packing")                             # this PC's GPU
+CORNER_M = 0.3                       # smaller things that the photo cuts off are left out if they got no real shape
 MAX_SHAPES = 12                      # objects that get a real shape, biggest first; about a minute each
 
 
@@ -453,6 +454,17 @@ def stay_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
 
 
+def leftovers(scene: dict, meshes: dict) -> set:
+    """Small things cut off by the photo's edge that got no real shape: only a corner was seen, so their box says nothing.
+    Big furniture stays, and so does anything that something else rests on."""
+    shaped = {a.get("room_label") for a in meshes.get("actors", []) if a.get("mesh", {}).get("source", "box_proxy") != "box_proxy"}
+    rests_on = {o.get("support") for o in scene["objects"]}
+    gone = {o["label"] for o in scene["objects"] if o.get("cut_by_photo_edge") and max(o["size"]) < CORNER_M
+            and o["label"] not in shaped | rests_on}
+    under = {o["support"] for o in scene["objects"] if o["label"] in gone and str(o.get("support")).startswith("unseen support")}
+    return gone | {u for u in under if all(o["label"] in gone for o in scene["objects"] if o.get("support") == u)}
+
+
 def pack(room: Path, shapes: Path | None) -> bytes:
     """One zip with everything the page needs: the room, the photo and the shapes."""
     files = [(room / n, n) for n in ("room_scene.json", "image.png", "camera.json", "local_run.json")]
@@ -461,8 +473,22 @@ def pack(room: Path, shapes: Path | None) -> bytes:
         files += [(p, f"meshes/{p.name}") for p in sorted((shapes / "meshes").glob("*.glb"))]
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        gone, unused = set(), set()
+        if shapes and (shapes / "scene_meshes.json").is_file():
+            scene = json.loads((room / "room_scene.json").read_text(encoding="utf-8"))
+            meshes = json.loads((shapes / "scene_meshes.json").read_text(encoding="utf-8"))
+            gone = leftovers(scene, meshes)
+            if gone:
+                for part in ("objects", "furniture"):
+                    scene[part] = [o for o in scene[part] if o["label"] not in gone]
+                scene["twin"].setdefault("notes", []).append(
+                    f"{', '.join(sorted(gone))}: left out, only a small piece at the photo's edge was seen.")
+                unused = {a["mesh"].get("file") for a in meshes["actors"] if a["room_label"] in gone}
+                meshes["actors"] = [a for a in meshes["actors"] if a["room_label"] not in gone]
         for path, name in files:
-            if path.is_file():
+            if gone and name in ("room_scene.json", "scene_meshes.json"):
+                z.writestr(name, json.dumps(scene if name == "room_scene.json" else meshes, indent=1))
+            elif path.is_file() and name not in unused:
                 z.write(path, name)
     return b.getvalue()
 
@@ -499,7 +525,7 @@ class GpuJobs(Jobs):
                 try:
                     shapes = self.gpu.make_shapes(room, progress.line)
                     if progress.failed:
-                        note = f"No real shape for: {', '.join(progress.failed)}. Simple shapes are used there."
+                        note = f"No real shape for: {', '.join(progress.failed)}. They stay simple shapes, or are left out if the photo cuts them off."
                 except UserError as err:   # a room with simple shapes is better than none
                     note = f"The room is ready, but SAM 3D could not make the real shapes ({err})."
             self._set(stage="packing", note="")

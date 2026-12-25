@@ -10,9 +10,14 @@
 !scripts/sam3_finder.py
 !scripts/desk_scene.py
 !scripts/word_list.py
+!scripts/name_things.py
 !tests/
 !tests/test_word_list.py
 !tests/test_looks.py
+!tests/test_name_things.py
+!tests/test_in_chair.py
+!tests/test_touching.py
+!tests/test_zoom.py
 !tests/test_gpu_config.py
 !sam3d/
 !sam3d/*.py

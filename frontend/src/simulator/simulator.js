@@ -89,7 +89,8 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(
 const fileSlug = (f) => slug(baseName(String(f)).replace(/\.glb$/i, ''));
 function meshFor(o) {
   const named = typeof o.mesh === 'string' ? o.mesh : o.mesh?.file;
-  const placed = assets.placements?.get(slug(o.label));   // from scene_meshes.json
+  let placed = assets.placements?.get(slug(o.label));   // from scene_meshes.json
+  if (placed?.box) placed = null;                       // it only says where to draw the simple shape
   const src = assets.meshes.get(named ? fileSlug(named) : placed ? placed.file : slug(o.label));
   if (!src) return null;
   const inner = src.clone(true), mats = [];
@@ -123,7 +124,12 @@ function readMeshIndex(raw) {
   const m = new Map();
   for (const a of raw.actors) {
     const f = a?.mesh?.file, label = a?.room_label ?? a?.label;
-    if (typeof f !== 'string' || label == null || a.mesh.source === 'box_proxy') continue;
+    if (typeof f !== 'string' || label == null) continue;
+    if (a.mesh.source === 'box_proxy') {   // simple shape: only its height is used, so that it touches the drawn table, not the simple one
+      const up = a.mesh.touch ? a.mesh.position_world?.[1] - a.position_world?.[1] : NaN;
+      if (Math.abs(up) < 0.15) m.set(slug(label), { box: true, up, of: a.position_world });
+      continue;
+    }
     const p = a.mesh.position_world, at = Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null;
     m.set(slug(label), { file: fileSlug(f), at, of: a.position_world });
   }
@@ -138,7 +144,24 @@ function physOutline(geom) {
 }
 
 // A kinematic part of the room (floor, walls, furniture). Kinematic so the room can be shaken.
-function addRoomBody(S, position, yawDeg, parts, color, skin = null) {
+// A chair is one solid box in the physics, so it would be pushed away by the bag that lies in it and by the hidden block
+// that holds the bag up. These two sides therefore don't touch each other; both still touch everything else.
+const CHAIR = 0x0002ffff, IN_CHAIR = 0x0001fffd;      // Rapier groups: what it is, then what it touches
+function chairGroups(sceneData) {
+  const blocks = (sceneData.furniture || []).filter((f) => f.hidden), groups = new Map();
+  for (const b of blocks) {
+    const inside = (o) => /^(arm)?chair$/.test(o.class || '') && o.shape === 'box' &&
+      Math.abs(o.position[0] - b.position[0]) < o.size[0] / 2 && Math.abs(o.position[2] - b.position[2]) < o.size[2] / 2;
+    const chairs = (sceneData.objects || []).filter(inside);
+    if (!chairs.length) continue;
+    groups.set(b, IN_CHAIR);
+    for (const o of sceneData.objects) if (o.support === b.label) groups.set(o, IN_CHAIR);
+    for (const c of chairs) groups.set(c, CHAIR);
+  }
+  return groups;
+}
+
+function addRoomBody(S, position, yawDeg, parts, color, skin = null, touches = 0xffffffff) {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(yawDeg || 0), 0));
   const body = S.world.createRigidBody(
     RAPIER.RigidBodyDesc.kinematicPositionBased()
@@ -147,7 +170,7 @@ function addRoomBody(S, position, yawDeg, parts, color, skin = null) {
   const group = new THREE.Group();
   for (const p of parts) {
     const [w, h, d] = p.size;
-    S.world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(...p.offset).setFriction(0.6), body);
+    S.world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(...p.offset).setFriction(0.6).setCollisionGroups(touches), body);
     if (S.render && !skin && p.visible !== false) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(p.color ?? color));
       m.position.set(...p.offset);
@@ -206,9 +229,10 @@ function createSim(sceneData, render, gMag = state.g) {
     { size: [W, H, T], offset: [0, H / 2, D / 2 + T / 2], visible: false },
     { size: [W, T, D], offset: [0, H + T / 2, 0], visible: false },
   ], 0x555555);
+  const groups = chairGroups(sceneData);
   for (const f of sceneData.furniture || [])
-    addRoomBody(S, f.position, f.yaw, furnitureParts(f), hexColor(f.color, f.kind === 'shelf' ? 0xa98d6b : 0xb89b78), render && !f.hidden ? meshFor(f) : null);
-  for (const o of sceneData.objects || []) addObject(S, o);
+    addRoomBody(S, f.position, f.yaw, furnitureParts(f), hexColor(f.color, f.kind === 'shelf' ? 0xa98d6b : 0xb89b78), render && !f.hidden ? meshFor(f) : null, groups.get(f));
+  for (const o of sceneData.objects || []) addObject(S, o, groups.get(o));
   // The virtual robot fingertip: a kinematic ball, parked far below the floor until a push starts.
   const pb = S.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(PARK.x, PARK.y, PARK.z));
   S.probe = { body: pb, handle: pb.handle, collider: null, r: 0 };
@@ -240,7 +264,7 @@ function makeProbeMesh() {
   return g;
 }
 
-function addObject(S, o) {
+function addObject(S, o, touches = 0xffffffff) {
   const m = MATERIALS[o.class] || MATERIALS.default;
   const [px, py, pz] = o.position;
   let colDesc, geom, halfH, volume, h;
@@ -256,7 +280,7 @@ function addObject(S, o) {
   }
   const mass = o.mass ?? m.density * volume;
   const friction = o.friction ?? m.friction;
-  colDesc.setDensity(mass / volume).setFriction(friction).setRestitution(o.restitution ?? m.restitution);
+  colDesc.setDensity(mass / volume).setFriction(friction).setRestitution(o.restitution ?? m.restitution).setCollisionGroups(touches);
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(o.yaw || 0), 0));
   const body = S.world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(px, py + halfH + 0.001, pz)
@@ -273,6 +297,7 @@ function addObject(S, o) {
       it.mats = skin.mats;
     } else {
       const baseColor = hexColor(o.color, m.color);
+      geom.translate(0, assets.placements?.get(slug(o.label))?.up ?? 0, 0);   // only the look, physics keeps its own height
       mesh = new THREE.Mesh(geom, mat(baseColor));
       mesh.castShadow = mesh.receiveShadow = true;
       it.mats = [{ m: mesh.material, base: baseColor }];
@@ -974,6 +999,12 @@ async function api(path, options) {
 function addSaved(id) {
   if ([...$('sceneSel').options].some((o) => o.value === `saved:${id}` || o.dataset.saved === id)) return;
   $('sceneSel').add(new Option(roomTitle(id), `saved:${id}`));
+  sortSaved();
+}
+function sortSaved() {   // the rooms made from photos, newest first, also after one was opened
+  const sel = $('sceneSel'), chosen = sel.value, idOf = (o) => o.dataset.saved ?? o.value.match(/^saved:(.+)/)?.[1];
+  [...sel.options].filter(idOf).sort((a, b) => idOf(b).localeCompare(idOf(a))).forEach((o) => sel.add(o));
+  sel.value = chosen;
 }
 async function openSaved(id) {
   try {
@@ -982,6 +1013,7 @@ async function openSaved(id) {
     if (!await openFiles([new File([await r.blob()], 'room.zip')], roomTitle(id))) return;
     [...$('sceneSel').options].find((o) => o.value === `saved:${id}`)?.remove();
     $('sceneSel').selectedOptions[0].dataset.saved = id;
+    sortSaved();
   } catch {
     $('sceneSel').value = String(ROOMS.findIndex((x) => x.scene === currentScene));
     $('hint').textContent = 'That room could not be opened. Check that the simulator window on your PC is still open.';

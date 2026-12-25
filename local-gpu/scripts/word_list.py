@@ -28,7 +28,7 @@ SAME = {"couch": "sofa", "tv": "television", "monitor": "computer monitor", "bac
         "ledge": "window sill", "calendar": "wall calendar", "box": "cardboard box", "carton": "cardboard box"}
 CLASS = {"towel": "soft", "bedsheet": "soft", "jacket": "soft", "shirt": "soft", "clothes": "soft", "glass": "glass", "bowl": "plate",
          "plate": "plate", "tray": "tray", "jar": "bottle", "jug": "vase", "bucket": "bin", "suitcase": "box", "ottoman": "ottoman",
-         "picture frame": "picture", "painting": "picture", "poster": "picture", "picture": "picture", "mirror": "picture"}
+         "picture frame": "picture", "painting": "picture", "poster": "picture", "picture": "picture", "mirror": "picture", "rack": "shelf"}
 
 
 def tidy(answers, known):
@@ -57,31 +57,41 @@ def parts(im):
             yield x.resize((int(x.width * s), int(x.height * s)), Image.LANCZOS)
 
 
+def load():
+    """The model, as a function: ask(picture, question) -> answer."""
+    import torch
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+    proc = AutoProcessor.from_pretrained(MODEL)
+    model = AutoModelForImageTextToText.from_pretrained(MODEL, dtype=torch.float16).to("cuda").eval()
+
+    def ask(x, question, **how):
+        msg = [{"role": "user", "content": [{"type": "image", "image": x}, {"type": "text", "text": question}]}]
+        i = proc.apply_chat_template(msg, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
+                                     enable_thinking=False).to("cuda")
+        with torch.no_grad():
+            o = model.generate(**i, do_sample=False, **how)
+        return proc.decode(o[0, i["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+    return ask
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    import torch
-    from transformers import AutoModelForImageTextToText, AutoProcessor
     src = (Path(__file__).resolve().parents[2] / "room-reconstruction" / "seg_indoor_stage.py").read_text(encoding="utf-8")
     space = {}
     exec(re.search(r"^SAM3_PROMPTS = \{.*?^\}", src, re.M | re.S).group(0), space)
     t0 = time.time()
-    proc = AutoProcessor.from_pretrained(MODEL)
-    model = AutoModelForImageTextToText.from_pretrained(MODEL, dtype=torch.float16).to("cuda").eval()
+    ask = load()
     answers = []
     for x in parts(Image.open(a.image).convert("RGB")):
-        msg = [{"role": "user", "content": [{"type": "image", "image": x}, {"type": "text", "text": ASK}]}]
-        i = proc.apply_chat_template(msg, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
-                                     enable_thinking=False).to("cuda")
-        with torch.no_grad():
-            o = model.generate(**i, max_new_tokens=100, do_sample=False, repetition_penalty=1.05)
-        answers.append(proc.decode(o[0, i["input_ids"].shape[1]:], skip_special_tokens=True).strip())
+        answers.append(ask(x, ASK, max_new_tokens=100, repetition_penalty=1.05))
         print("saw:", answers[-1], flush=True)
     words = tidy(answers, space["SAM3_PROMPTS"])
     Path(a.out).write_text(json.dumps(words, indent=1))
     print("extra words:", ", ".join(words) or "none")
+    import torch
     print(f"done in {time.time() - t0:.0f}s, GPU peak {torch.cuda.max_memory_allocated() / 2**30:.2f} GB")
 
 

@@ -1,7 +1,7 @@
 """Two fixes for how a shape looks: flat prints get the photo itself, and a shape that came out too bright is toned down."""
 import numpy as np
 
-FLAT = {"calendar", "picture"}
+FLAT = {"calendar", "picture", "window"}
 
 
 def like_photo(colors, photo_px, limit=1.4):
@@ -13,10 +13,20 @@ def like_photo(colors, photo_px, limit=1.4):
     return c
 
 
-def panel(rgb, mask, P, cam, up, thick=0.008, step=0.004):
+def on_wall(act, T):
+    """(point, direction towards the camera) of a window's own place on the wall, in the camera frame: depth on glass is not reliable."""
+    R, t = T[:3, :3], T[:3, 3]
+    n = np.array([1.0, 0, 0]) if act["width_m"] < act["length_m"] else np.array([0, 0, 1.0])
+    mid = np.array(act["position_world"], float) + [0, act["height_m"] / 2, 0]
+    n = n if n @ (t - mid) > 0 else -n
+    return R.T @ (mid + n * 0.006 - t), R.T @ n
+
+
+def panel(rgb, mask, P, cam, up, thick=0.008, step=0.004, plane=None):
     """A thin upright panel through the mask's 3D points, with the photo on its front. Camera frame: x right, y down, z forward.
     SAM 3D can turn a calendar round, so that the print faces the wall."""
     pts = P[mask & np.isfinite(P[..., 0])]
+    pts = pts if len(pts) > 9 or not plane else plane[0] + np.eye(3)
     mid = np.median(pts, axis=0)
     pts = pts[np.linalg.norm(pts - mid, axis=1) < 3 * np.median(np.linalg.norm(pts - mid, axis=1))]
     up = up / np.linalg.norm(up)
@@ -26,6 +36,9 @@ def panel(rgb, mask, P, cam, up, thick=0.008, step=0.004):
     n = np.cross(side, up)
     n = -n if n @ mid > 0 else n                                             # towards the camera
     mid = mid + np.median((pts - mid) @ n) * n
+    if plane:
+        mid, n = plane
+        side = np.cross(up, n)
     # the outline comes from the photo's own pixels, put onto that plane
     v, u = np.nonzero(mask)
     ray = np.stack([(u - cam["cx"]) / cam["f_px"], (v - cam["cy"]) / cam["f_px"], np.ones(len(u))], -1)
@@ -52,3 +65,19 @@ def panel(rgb, mask, P, cam, up, thick=0.008, step=0.004):
     verts = np.concatenate([front, rim]).astype(np.float32)
     colors = np.concatenate([col, np.full((8, 3), 0.85)]).astype(np.float32)
     return verts, np.concatenate([f, box + len(front)]), colors
+
+
+def sharper(pic, mask, pts, rgb, big, most=3.0):
+    """The same picture, mask and points with the pixels of the larger photo `big`, up to `most` times as many per side.
+    What was changed in pic (neighbours in grey, filled holes) stays changed."""
+    import cv2
+    H, W = mask.shape
+    k = min(most, big.shape[1] / W)
+    size = (round(W * k), round(H * k))
+    up = lambda x, how: cv2.resize(x, size, interpolation=how)
+    photo = up((pic == rgb).all(-1).astype(np.uint8), cv2.INTER_NEAREST).astype(bool)
+    out = np.where(photo[..., None], up(big, cv2.INTER_AREA), up(pic, cv2.INTER_CUBIC))
+    soft = up(cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 0.7), cv2.INTER_CUBIC)       # no stairs along the edge
+    fine = up(pts.astype(np.float32), cv2.INTER_LINEAR)
+    fine = np.where(np.isfinite(fine), fine, up(pts.astype(np.float32), cv2.INTER_NEAREST))
+    return out.astype(np.uint8), soft > 0.5, fine

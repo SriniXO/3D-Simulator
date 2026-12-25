@@ -234,6 +234,28 @@ class GpuTest(unittest.TestCase):
     def test_empty_room(self):
         self.assertEqual(self.run_photo(labels=())[2]["stage"], "done")
 
+    def test_small_cut_off_box_is_left_out(self):
+        def thing(label, size, cut=True, support="floor"):
+            return {"label": label, "size": [size, 0.05, 0.05], "cut_by_photo_edge": cut, "support": support}
+        objects = [thing("corner", 0.07), thing("shaped", 0.07), thing("inside", 0.07, cut=False), thing("chair", 0.8),
+                   thing("under", 0.2), thing("on top", 0.1, cut=False, support="under"), thing("bag", 0.2, support="unseen support 1")]
+        room, shapes = self.runs / "r", self.runs / "s"
+        (shapes / "meshes").mkdir(parents=True)
+        room.mkdir()
+        (room / "room_scene.json").write_text(json.dumps({"objects": objects, "furniture": [{"label": "unseen support 1"}], "twin": {}}))
+        actors = [{"room_label": o["label"], "mesh": {"source": "sam3d_objects" if o["label"] == "shaped" else "box_proxy",
+                                                     "file": f"meshes/{o['label']}.glb"}} for o in objects]
+        for o in objects:
+            (shapes / "meshes" / f"{o['label']}.glb").write_bytes(b"glb")
+        (shapes / "scene_meshes.json").write_text(json.dumps({"actors": actors}))
+        with zipfile.ZipFile(io.BytesIO(rh.pack(room, shapes))) as z:
+            scene, names = json.loads(z.read("room_scene.json")), z.namelist()
+        self.assertEqual([o["label"] for o in scene["objects"]], ["shaped", "inside", "chair", "under", "on top"])
+        self.assertEqual(scene["furniture"], [])          # the made-up block under the bag goes too
+        self.assertNotIn("meshes/corner.glb", names)
+        self.assertIn("meshes/shaped.glb", names)
+        self.assertIn("corner", scene["twin"]["notes"][0])
+
     def test_failed_room_and_closed_window(self):
         _, jobs, job, _ = self.run_photo(fail="room")
         self.assertEqual((job["stage"], job["error"]), ("error", "no room"))
