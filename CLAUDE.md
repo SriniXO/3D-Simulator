@@ -20,7 +20,7 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 
 | Part | Where | Status |
 |---|---|---|
-| Helper, own GPU | `helper/` | Works on the owner's PC through the real button: photo to opened room with 6 SAM 3D shapes in 9.5 min (2026-12-23). Without SAM 3 and SAM 3D it also works on a second PC (RTX 5060 8 GB): the public sample photo, sent to the page's `/api/photo`, became a room with simple shapes in 61 s (2026-12-24). The desk box was checked with a stand-in only. |
+| Helper, own GPU | `helper/` | Works on the owner's PC through the real button: photo to opened room with 6 SAM 3D shapes in 9.5 min (2026-12-23). Without SAM 3 and SAM 3D it also works on a second PC (RTX 5060 8 GB): the public sample photo, sent to the page's `/api/photo`, became a room with simple shapes in 61 s (2026-12-24). With both, an own photo there got 6 of 6 SAM 3D shapes in about 5 min (2026-12-24). The desk box was checked with a stand-in only. |
 | Helper, Kaggle | `helper/` | Backup for PCs without an NVIDIA GPU. Tested with a stand-in; sign-in, upload and starting the notebook worked on the owner's PC. A finished run is not confirmed. |
 | Room notebook | `room-reconstruction/room_twin_kaggle.ipynb` | Works on Kaggle by hand, also with SAM 3 on a real room photo. Shapes are still rough. |
 | Room on own GPU | `local-gpu/` | Works on the owner's PC (RTX 3050 6 GB, Windows), run by hand: about 40 s with Mask2Former, 44 s with SAM 3 (`--finder sam3`). `--desk` is for desk close-ups. Used by the photo button. |
@@ -112,6 +112,7 @@ python local-gpu/tests/test_name_things.py  # needs Pillow
 python local-gpu/tests/test_zoom.py         # needs opencv: local-gpu/.venv
 python local-gpu/tests/test_in_chair.py     # needs opencv, trimesh, SciPy: run it with local-gpu/sam3d/wsl.sh
 python local-gpu/tests/test_touching.py     # the same
+python local-gpu/tests/test_gpu_config.py
 ```
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the room notebook and runs the two `room-reconstruction/`
@@ -130,6 +131,9 @@ on the PC without asking, and keep it awake during them.
   and hold no state.
 - **The simulator code exists twice**: `frontend/src/simulator/` and the public `docs/index.html`. On 2026-12-25 the changes made to `docs/`
   after the port were added to `frontend/`; both gave the same robot test results on the basement sample and on a made-up chair room.
+- **Settings that depend on the graphics card are only in `local-gpu/gpu_config.py`** (2026-12-24). The helper, `make_room.py`, `setup.ps1`,
+  `sam3d/setup_env.sh` and `sam3d/room_meshes.py` read it. The 6 GB values are the ones tested on the RTX 3050. On the RTX 5060 PC
+  one own photo got 6 of 6 SAM 3D meshes (2026-12-24, about 5 min); not yet run there or on the RTX 3050 together with the changes of 2026-12-25.
 - **`local-gpu/` borrows code.** `scripts/sam3_finder.py` patches `room-reconstruction/seg_indoor_stage.py` in memory (`SAM3_PROMPTS`),
   `scripts/desk_scene.py` uses helpers of `room-reconstruction/room_twin.py`, and `sam3d/adapter.py` and `assemble.py` came from
   a SAM 3D notebook that was removed (last in `b599ba7`). "Phase 0" in them means that notebook's scene layout.

@@ -3,6 +3,7 @@
 !.gitignore
 !README.md
 !make_room.py
+!gpu_config.py
 !requirements.txt
 !setup.ps1
 !scripts/
@@ -17,6 +18,7 @@
 !tests/test_in_chair.py
 !tests/test_touching.py
 !tests/test_zoom.py
+!tests/test_gpu_config.py
 !sam3d/
 !sam3d/*.py
 !sam3d/*.sh

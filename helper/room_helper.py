@@ -40,6 +40,9 @@ ROOMS = REPO / "inputs" / "rooms"
 LOCAL = REPO / "local-gpu"
 FRONTEND = REPO / "frontend"
 
+sys.path.append(str(LOCAL))
+import gpu_config               # settings that depend on the graphics card
+
 PORT = 8765
 PAGE = "http://localhost:5173/"         # the page; the port is set in frontend/vite.config.js
 DATASET = "room-twin-photo"          # private dataset, holds only the latest photo
@@ -362,6 +365,7 @@ class LocalGpu:
         self.folder = folder
         self.python = folder / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
         self.distro = os.environ.get("WSL_DISTRO", "Ubuntu")
+        self.card = gpu_config.detect()          # None: could not be read, so go on as before
         hub = folder / "cache" / "hf" / "hub"
         self.has_sam3 = any(hub.glob("models--facebook--sam3/snapshots/*/*.safetensors"))
         self.sam3 = self.has_sam3 or bool(os.environ.get("HF_TOKEN"))
@@ -371,7 +375,9 @@ class LocalGpu:
         return self.python.is_file()
 
     def shapes_ready(self) -> bool:
-        """Is SAM 3D set up in WSL? Its six model parts are the last thing the setup makes."""
+        """Is SAM 3D set up in WSL, and the card big enough? Its six model parts are the last thing the setup makes."""
+        if self.card and not self.card["shapes"]:
+            return False
         try:
             return subprocess.run(["wsl", "-d", self.distro, "--exec", "bash", "-c",
                                    "test -x ~/sam3d/env/bin/python && ls ~/sam3d/ckpt/parts/*.pt"],
@@ -719,6 +725,10 @@ def start_helper():
     gpu = LocalGpu()
     if gpu.installed() and "--kaggle" not in sys.argv:
         print("Checking your GPU setup...")
+        if gpu.card:
+            print(gpu_config.describe(gpu.card))
+            if gpu.card["low_memory"]:
+                print("Little GPU memory is free. Close games and other programs that use the GPU before you add a photo.")
         Handler.jobs = GpuJobs(gpu)
         print("Photos are turned into 3D on this PC's own GPU.",
               "" if Handler.jobs.shapes else "SAM 3D is not set up, so objects get simple shapes.")

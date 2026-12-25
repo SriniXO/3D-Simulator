@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SAM 3D Objects environment inside WSL2 Ubuntu (no sudo).
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
 R="$HOME/sam3d"; mkdir -p "$R"/{repos,cache,ckpt}; cd "$R"
 export UV_CACHE_DIR="$R/cache/uv" UV_PYTHON_INSTALL_DIR="$R/python" UV_LINK_MODE=hardlink
 export PATH="$R/bin:$PATH"
@@ -15,9 +16,14 @@ uv --version
 REPO="$R/repos/sam-3d-objects"; git -C "$REPO" rev-parse --short HEAD
 PY="$R/env/bin/python"
 [ -x "$PY" ] || uv venv --python 3.11 "$R/env"
-uv pip install --python "$PY" torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+# Which versions depends on the graphics card, see ../gpu_config.py
+cfg() { "$PY" -B "$HERE/../gpu_config.py" --get "$1"; }
+TORCH=$(cfg torch_wsl); VISION=$(cfg vision_wsl); CU=$(cfg cuda_wsl); KAOLIN=$(cfg kaolin); SPCONV=$(cfg spconv)
+export TORCH VISION SPCONV
+echo "For this graphics card: torch $TORCH $CU, kaolin $KAOLIN, $SPCONV"
+uv pip install --python "$PY" torch==$TORCH torchvision==$VISION --index-url https://download.pytorch.org/whl/$CU
 "$PY" - "$REPO/requirements.txt" "$R/req.txt" <<'P'
-import re,sys
+import os,re,sys
 SKIP=set("""bpy sagemaker auto_gptq bitsandbytes jupyter wandb librosa mosaicml-streaming pymongo flask werkzeug polyscope
 pdoc3 black flake8 usort autoflake conda-pack hdfs nvidia-pyindex nvidia-cuda-nvcc-cu12 pip-system-certs cuda-python torchaudio
 sentence-transformers optimum peft xformers decord av panda3d-gltf tensorboard fastavro crcmod httplib2 pydot openexr imath gdown
@@ -25,13 +31,14 @@ pytest fqdn isoduration jsonpointer uri-template webcolors objsize pysocks datac
 python-pycg pyrender jsonpickle deprecation colorama ftfy randomname fasteners pycocotools hydra-submitit-launcher""".split())
 r=[l.strip() for l in open(sys.argv[1])]
 r=[l for l in r if l and l[0]!='#' and re.split(r'[=<>@ \[]',l)[0].strip().lower() not in SKIP]
+r=[l.replace("spconv-cu121",os.environ["SPCONV"]) for l in r]
 r+=["trimesh","plyfile","imageio","plotly","seaborn","safetensors","huggingface_hub<1.0","omegaconf","scipy","matplotlib","pyvista",
-    "numpy<2","setuptools<70","wheel","torch==2.5.1","torchvision==0.20.1","fast-simplification","dill"]
+    "numpy<2","setuptools<70","wheel","torch=="+os.environ["TORCH"],"torchvision=="+os.environ["VISION"],"fast-simplification","dill"]
 open(sys.argv[2],'w').write("\n".join(r)+"\n")
 P
 uv pip install --python "$PY" -r "$R/req.txt"
-uv pip install --python "$PY" https://github.com/MiroPsota/torch_packages_builder/releases/download/pytorch3d-0.7.8/pytorch3d-0.7.8+pt2.5.1cu121-cp311-cp311-linux_x86_64.whl
-uv pip install --python "$PY" kaolin==0.17.0 --find-links https://nvidia-kaolin.s3.us-east-2.amazonaws.com/torch-2.5.1_cu121.html
+uv pip install --python "$PY" https://github.com/MiroPsota/torch_packages_builder/releases/download/pytorch3d-0.7.8/pytorch3d-0.7.8+pt${TORCH}${CU}-cp311-cp311-linux_x86_64.whl
+uv pip install --python "$PY" kaolin==$KAOLIN --find-links https://nvidia-kaolin.s3.us-east-2.amazonaws.com/torch-${TORCH}_$CU.html
 BUILD_NO_CUDA=1 uv pip install --python "$PY" --no-build-isolation "gsplat @ git+https://github.com/nerfstudio-project/gsplat.git@2323de5905d5e90e035f792fe65bad0fedd413e7"
 uv pip install --python "$PY" --no-deps -e "$REPO"
 (cd "$REPO" && "$PY" patching/hydra)
