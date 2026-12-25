@@ -14,6 +14,9 @@
 !tests/test_word_list.py
 !tests/test_looks.py
 !tests/test_name_things.py
+!tests/test_in_chair.py
+!tests/test_touching.py
+!tests/test_zoom.py
 !sam3d/
 !sam3d/*.py
 !sam3d/*.sh

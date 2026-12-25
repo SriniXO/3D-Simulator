@@ -34,6 +34,23 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
 - Half-hidden things (2026-12-24): a seat keeps its own cushions, a chair with hidden legs stands on the floor, and SAM 3D gets
   each object without its neighbours (`alone` in `local-gpu/sam3d/room_meshes.py`, not for chairs, sofas and tables). Shapes were
   checked on one photo on the PC. Hidden parts are still SAM 3D's guess.
+- Things in a chair (2026-12-25): their SAM 3D shape ends on the seat and stays inside the back and the arms (`chair_room` and
+  `on_seat` in `local-gpu/sam3d/assemble.py`); for that it is pressed together a little, so its outline fits the photo less exactly.
+  Checked on the bag and papers of one saved room, not on a new photo.
+  In `docs/index.html` (`chairGroups`) a chair does not collide with the hidden block and the things in it; it used to be pushed away.
+- Everything touches what it rests on (2026-12-25): `add_links` in `room_twin.py` gives each item `rests_on` (floor, or a label) or
+  `fixed_to` ("wall", or a window's label: a window is its own thing, and its ledge belongs to it). `assemble.py` places the lower
+  thing first, then slides a SAM 3D shape along the line of sight until it touches (`on_top`, `slide`, `reach`). A gap over 15 cm
+  with nothing else under it is left as it is. Checked on two saved rooms on the PC, not on a new photo and not on Kaggle.
+  SAM 3D shapes often lean 4 to 25 degrees, so `upright` first stands them on their feet (`flat_on_wall` for a TV); cushions stay as they are.
+  A simple box is drawn at the height of the shape under it (`up` in `docs/index.html`); its physics keeps its own height.
+  A thing that is not above its support lies on what that rests on (`under_it`). A small shape more than twice as tall as measured
+  (a mouse on a made-up neck) is left out for its box (`too_tall`).
+- Cloth (2026-12-25): what the finder called a cloth, towel or the like gets no SAM 3D. `sheet` in `assemble.py` lays its photo pixels over
+  the thing below and lets them hang over the front edge. Papers and other flat things that came out as a lump are laid flat the same way.
+  Only the seen side exists and it does not move like cloth. A shape that matches the photo under 0.35 is left out for its box.
+  All of this was checked on the same two rooms, by placing shapes again. SAM 3D on things of 450 to 5,000 pixels gave 9 usable shapes of 10
+  on the desk room (about 80 s each); the photo button still starts at 800 pixels.
 - Window ledges, and calendars and pictures on a wall, are in the room since 2026-12-24. Things that lie inside a calendar's or
   picture's outline are left out as printed. Checked on two own photos on the PC, not on Kaggle.
   On the PC a calendar or picture gets no SAM 3D: `sam3d/looks.py` puts the photo on a thin panel. It also tones down a shape
@@ -42,11 +59,17 @@ take a photo → add it in the web simulator → see the 3D room. `README.md` ha
   per photo (`local-gpu/scripts/word_list.py`, 2026-12-24, four photos); without its download only the fixed list is used. `cloth` was added for a
   sheet (2026-12-23) and checked on three photos on the PC, not on Kaggle.
 - Small things nobody has a word for: SAM 3 is also asked for "small object" (`ANY_SMALL` in `seg_indoor_stage.py`, 2026-12-24). They
-  are called "small thing". On the PC, when Qwen is there, `--zoom` searches six enlarged parts of the photo as well, with a lower
+  are called "small thing". On the PC, when Qwen is there, `--zoom` looks closer as well, with a lower
   score, and `local-gpu/scripts/name_things.py` then shows each find to Qwen up close: it names what it recognises (two of three
   crops must agree) and drops handles and buttons. Adds 35 to 55 s. Checked on four photos on the PC by hand, not through the
   photo button, not on Kaggle and not with `--desk`, where it is off. Things under
   800 pixels stay simple boxes in the photo button, and a flat one on a sofa can be hidden inside the sofa's shape.
+- Where it looks closer (the owner's idea, 2026-12-25): only where many things stand together, so tables, counters, shelves, cupboards, racks
+  and ledges with what is on them (`places` in `seg_indoor_stage.py`), at most 4, cut from the original photo up to 3840 pixels. A crowded place
+  is searched again in two halves. Only a photo without such a place still gets the six fixed parts. On the desk and the hall photo it found the
+  same things as the six parts did, except one thing hanging on a wall. No photo above 1600 pixels was tried.
+- SAM 3D gets things under 400 pixels from the original photo too (`large.jpg` in the room's folder, `sharper` in `local-gpu/sam3d/looks.py`).
+  Tried on three things of one 1600-pixel photo: a remote went from a shoe to a flat keypad, a paper roll got its print, a scale stayed the same.
 - Windows (2026-12-24): a flat panel on the wall with the photo on it, not an opening. SAM 3's "window" stays wall for the wall
   fitting and is also noted as an object; `window_on_wall` in `room_twin.py` puts it on the wall, because depth on glass is wrong.
   Checked on two photos of one room on the PC. On Kaggle it would be a plain coloured panel (not run). Doors are still just wall.
@@ -84,6 +107,9 @@ python room-reconstruction/tests/test_on_walls.py
 python local-gpu/tests/test_word_list.py      # needs Pillow
 python local-gpu/tests/test_looks.py
 python local-gpu/tests/test_name_things.py  # needs Pillow
+python local-gpu/tests/test_zoom.py         # needs opencv: local-gpu/.venv
+python local-gpu/tests/test_in_chair.py     # needs opencv, trimesh, SciPy: run it with local-gpu/sam3d/wsl.sh
+python local-gpu/tests/test_touching.py     # the same
 ```
 
 **Own GPU.** See `local-gpu/README.md`. It reads the depth stage out of the room notebook and runs the two `room-reconstruction/`

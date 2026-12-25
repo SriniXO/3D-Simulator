@@ -65,3 +65,19 @@ def panel(rgb, mask, P, cam, up, thick=0.008, step=0.004, plane=None):
     verts = np.concatenate([front, rim]).astype(np.float32)
     colors = np.concatenate([col, np.full((8, 3), 0.85)]).astype(np.float32)
     return verts, np.concatenate([f, box + len(front)]), colors
+
+
+def sharper(pic, mask, pts, rgb, big, most=3.0):
+    """The same picture, mask and points with the pixels of the larger photo `big`, up to `most` times as many per side.
+    What was changed in pic (neighbours in grey, filled holes) stays changed."""
+    import cv2
+    H, W = mask.shape
+    k = min(most, big.shape[1] / W)
+    size = (round(W * k), round(H * k))
+    up = lambda x, how: cv2.resize(x, size, interpolation=how)
+    photo = up((pic == rgb).all(-1).astype(np.uint8), cv2.INTER_NEAREST).astype(bool)
+    out = np.where(photo[..., None], up(big, cv2.INTER_AREA), up(pic, cv2.INTER_CUBIC))
+    soft = up(cv2.GaussianBlur(mask.astype(np.float32), (0, 0), 0.7), cv2.INTER_CUBIC)       # no stairs along the edge
+    fine = up(pts.astype(np.float32), cv2.INTER_LINEAR)
+    fine = np.where(np.isfinite(fine), fine, up(pts.astype(np.float32), cv2.INTER_NEAREST))
+    return out.astype(np.uint8), soft > 0.5, fine

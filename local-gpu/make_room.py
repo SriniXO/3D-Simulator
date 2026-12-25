@@ -114,6 +114,8 @@ s = min(1.0, 1280 / max(img.size))
 W, H = (int(round(img.width * s)) // 2 * 2, int(round(img.height * s)) // 2 * 2)
 img = img.resize((W, H), Image.LANCZOS)
 img.save(OUT / "image.png")
+if large.width > 1.1 * W:        # SAM 3D takes small things from here; it is not in the finished room
+    large.save(OUT / "large.jpg", quality=95)
 f_px = f35 * math.hypot(W, H) / math.hypot(36, 24)
 camera = {"width": W, "height": H, "f_px": f_px, "cx": W / 2, "cy": H / 2, "f35_mm": f35, "focal_source": source,
           "hfov_deg": math.degrees(2 * math.atan(W / (2 * f_px)))}
@@ -129,9 +131,9 @@ extra, LARGE = [], HERE / "tmp" / "large_photo.png"
 if a.finder == "sam3" and not a.desk and not a.no_word_list and any(
         Path(os.environ["HF_HOME"], "hub", "models--Qwen--Qwen3.5-2B", "snapshots").glob("*/*.safetensors")):
     try:
-        times["words"] = stage("Listing what is in the photo", [sys.executable, HERE / "scripts" / "word_list.py", "--image",
-                                                                OUT / "image.png", "--out", OUT / "words.json"])
         large.save(LARGE)
+        times["words"] = stage("Listing what is in the photo", [sys.executable, HERE / "scripts" / "word_list.py", "--image",
+                                                                LARGE, "--out", OUT / "words.json"])
         extra = ["--words", OUT / "words.json", "--zoom", LARGE]
     except SystemExit as err:
         print(f"   {err}; going on with the fixed list")

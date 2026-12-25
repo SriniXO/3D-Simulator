@@ -5,6 +5,29 @@ from pathlib import Path
 import numpy as np
 
 
+CLOTH = {"cloth", "clothes", "towel", "blanket", "bedsheet", "shirt", "jacket", "apparel"}
+
+
+def cloths(room_dir):
+    """Ids of the things that the finder called a cloth. Its class "soft" also holds cushions, which are solid."""
+    f = Path(room_dir) / "segmentation" / "instances.json"
+    found = json.loads(f.read_text(encoding="utf-8"))["objects"] if f.is_file() else []
+    return {o["id"] for o in found if o["class"] == "soft" and str(o.get("raw_label", "")).split(" (")[0] in CLOTH}
+
+
+def chair_under(it, room):
+    """The chair something lies in, or None. room_twin.py puts a hidden block on the chair and lets the thing rest on it."""
+    kinds = {i["label"]: i["class"] for i in room["furniture"] + room["objects"]}
+    if "rests_on" in it and kinds.get(it.get("support")) == "unseen support":
+        return it["rests_on"] if kinds.get(it["rests_on"]) in ("chair", "armchair") else None
+    if not any(f["label"] == it.get("support") and f.get("hidden") for f in room["furniture"]):
+        return None
+    x, _, z = it["position"]
+    near = [(abs(c["position"][0] - x) + abs(c["position"][2] - z), c["label"]) for c in room["furniture"] + room["objects"]
+            if c["class"] in ("chair", "armchair") and abs(c["position"][0] - x) < 0.5 and abs(c["position"][2] - z) < 0.5]
+    return min(near)[1] if near else None
+
+
 def room_to_phase0(room_dir, dst):
     """Adapter: write a room twin in the Phase 0 layout, so the stages below need no changes.
 
@@ -21,7 +44,7 @@ def room_to_phase0(room_dir, dst):
     T = np.eye(4); T[:3, :3] = R; T[:3, 3] = t
     instance = np.load(room_dir / "segmentation" / "masks.npz")["instance"]
     dz = np.load(room_dir / "depth" / "depth.npz")
-    actors, used = [], {int(instance.max())}
+    actors, used, cloth = [], {int(instance.max())}, cloths(room_dir)
     for it in room["furniture"] + room["objects"]:
         aid = int(it.get("mask_id") or 0)
         m = (instance == aid) if aid else np.zeros_like(instance, bool)
@@ -41,6 +64,14 @@ def room_to_phase0(room_dir, dst):
                        "position_cam": [round(float(v), 3) for v in R.T @ (pos - t)],
                        "width_m": w, "height_m": h, "length_m": l, "yaw_deg": it.get("yaw") or 0.0,
                        "on_floor": bool(it.get("support", "floor") == "floor" and abs(pos[1]) < 0.02)})
+        if not it.get("mounted") and (it.get("fixed_to") is None or "rests_on" in it):      # what it must touch (rooms before 2026-12-25: support)
+            actors[-1]["rests_on"] = it.get("rests_on") or it.get("support") or ("floor" if abs(pos[1]) < 0.02 else None)
+        if n_px >= 1500 and aid in cloth:          # smaller ones are scraps
+            actors[-1]["cloth"] = True
+        if it.get("fixed_to") or it.get("mounted"):
+            actors[-1]["fixed_to"] = it.get("fixed_to") or "wall"
+        if chair := chair_under(it, room):
+            actors[-1]["in_chair"] = actors[-1]["rests_on"] = chair
     out = {"version": "0.1", "source_image": "image.png", "from": "room_scene.json",
            "camera": {"width": W_, "height": H_, "f_px": cam["f_px"], "cx": W_ / 2, "cy": H_ / 2},
            "ground_plane": {"from": "floor", "normal_cam": [float(v) for v in R[1]], "d": float(t[1]),

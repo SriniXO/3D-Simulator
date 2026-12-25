@@ -28,7 +28,7 @@ SAME = {"couch": "sofa", "tv": "television", "monitor": "computer monitor", "bac
         "ledge": "window sill", "calendar": "wall calendar", "box": "cardboard box", "carton": "cardboard box"}
 CLASS = {"towel": "soft", "bedsheet": "soft", "jacket": "soft", "shirt": "soft", "clothes": "soft", "glass": "glass", "bowl": "plate",
          "plate": "plate", "tray": "tray", "jar": "bottle", "jug": "vase", "bucket": "bin", "suitcase": "box", "ottoman": "ottoman",
-         "picture frame": "picture", "painting": "picture", "poster": "picture", "picture": "picture", "mirror": "picture"}
+         "picture frame": "picture", "painting": "picture", "poster": "picture", "picture": "picture", "mirror": "picture", "rack": "shelf"}
 
 
 def tidy(answers, known):

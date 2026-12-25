@@ -39,6 +39,11 @@ def main():
             for c in ("small thing", "bag") for k, z in ((1, 0.3), (2, 0.1))]
     t.rt.merge_duplicates([], pair, [], lambda *_a: None)
     left = [p["class"] for p in pair]
+    win2 = dict(win, position=[-1.4, 0.8, win["position"][2]], size=[1.0, 0.8, 0.012])       # a window right above the ledge
+    shelf = dict(ledge, position=[-1.4, 0.72, win["position"][2] + 0.08], size=[1.0, 0.04, 0.15])
+    front = dict(cal, label="thing at window", position=[-1.4, 1.0, win["position"][2] + 0.02], size=[0.3, 0.4, 0.03])
+    t.rt.add_links([win2, shelf, front], [])
+    links = {i["label"]: i.get("fixed_to") for i in (win2, shelf, front)}
     checks = [("calendar hangs on the wall", cal is not None and cal.get("mounted") == "wall" and abs(cal["position"][1] - 0.95) < 0.12),
               ("ledge at its height, not a block from the floor", ledge is not None and abs(ledge["position"][1] - 0.72) < 0.08 and ledge["size"][1] < 0.15),
               ("roll lies on the ledge", roll is not None and roll.get("support") == "ledge 1"),
@@ -46,6 +51,11 @@ def main():
               ("two small things are never merged, two bags still are", left.count("small thing") == 2 and left.count("bag") == 1),
               ("window is flat on its wall, in its place", win is not None and win["size"][2] < 0.03 and abs(win["size"][0] - 0.7) < 0.06
                and abs(win["size"][1] - 0.8) < 0.06 and abs(win["position"][1] - 0.9) < 0.06 and win["position"][2] < ledge["position"][2]),
+              ("the window is in the wall, a calendar elsewhere hangs on the wall", win.get("fixed_to") == "wall" and cal.get("fixed_to") == "wall"),
+              ("things on the ledge rest on the ledge, not on the wall", roll.get("rests_on") == small.get("rests_on") == "ledge 1" and "fixed_to" not in small),
+              ("the ledge belongs to the window above it, not to the wall", links["ledge 1"] == "window 1"),
+              ("a curtain-like thing in front of the window is fixed to the window", links["thing at window"] == "window 1"),
+              ("the sofa rests on the floor", by["sofa 1"].get("rests_on") == "floor"),
               ("no made-up block", not any("unseen" in k for k in by)), ("no overlaps", s["twin"]["validation"]["ok"])]
     for name, ok in checks:
         print("PASS" if ok else "FAIL", name)

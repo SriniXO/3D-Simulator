@@ -680,6 +680,13 @@ def place_on_supports(dyn, furniture, notes, log, walls=()):
             near = np.linalg.norm(A["c"] - B["c"]) < 0.05 or inside_frac(A, B) >= 0.3
             if near:
                 best = (t, s, lab)
+        if best[1] is None and mountable and o["class"] not in HANGS:
+            # next to a window ledge and at its height: it stands on the ledge, it does not hang on the wall
+            for t, s, lab in surfaces():
+                if s["class"] == "ledge" and abs(t - y) < 0.08:
+                    B = obb(dict(s, size=[s["size"][0] + 0.2, s["size"][1], s["size"][2] + 0.2]))
+                    if inside_frac(A, B) >= 0.3:
+                        best = (t, s, lab)
         if best[1] is None and y > 0.25 and not o.get("_bottom_unseen"):
             g, wall = wall_gap(o, walls)
             if wall is not None and g < (0.35 if mountable else 0.15) and (mountable or y > 1.0):
@@ -750,6 +757,42 @@ def place_on_supports(dyn, furniture, notes, log, walls=()):
         f.update(kind="box", size=[w_, h_, d_], movable=False, mounted="wall")
         furniture.append(f)
     return n_hidden
+
+
+def add_links(furniture, dyn):
+    """Say for every item what it touches, so that later steps can keep it there:
+    rests_on - "floor" or the label of the thing under it (in a chair: the chair, not the hidden block that stands in for its seat);
+    fixed_to - "wall", or the window it belongs to. A window is its own thing: it is in the wall, but what is at the window
+    (its ledge, something hung in front of it) is fixed to the window, not to the wall."""
+    items = {i["label"]: i for i in furniture + dyn}
+    windows = [f for f in furniture if f["class"] == "window"]
+
+    def at_window(it):
+        for w in windows:
+            k = 0 if w["size"][0] < w["size"][2] else 2                 # the thin side points into the room
+            j, y0, y1 = 2 - k, w["position"][1], w["position"][1] + w["size"][1]
+            a0, a1 = item_xz_bounds(it)
+            along = min(a1[j // 2], w["position"][j] + w["size"][j] / 2) - max(a0[j // 2], w["position"][j] - w["size"][j] / 2)
+            near = min(abs(a0[k // 2] - w["position"][k]), abs(a1[k // 2] - w["position"][k])) < 0.15
+            mid, top = it["position"][1] + h_of(it) / 2, it["position"][1] + h_of(it)
+            high = abs(top - y0) < 0.12 if it["class"] == "ledge" else y0 < mid < y1
+            if near and high and along > 0.5 * (a1[j // 2] - a0[j // 2]):
+                return w["label"]
+        return None
+
+    for it in items.values():
+        it.pop("rests_on", None); it.pop("fixed_to", None)
+        s = items.get(it.get("support"))
+        if it["class"] == "window":
+            it["fixed_to"] = "wall"
+        elif it.get("mounted") == "wall" or ("kind" in it and it["position"][1] > 0.05):
+            it["fixed_to"] = at_window(it) or "wall"
+        elif s is not None and s.get("hidden"):
+            x, _, z = it["position"]
+            near = [(abs(c["position"][0] - x) + abs(c["position"][2] - z), c["label"]) for c in dyn if c["class"] in CHAIRS]
+            it["rests_on"] = min(near)[1] if near else s["label"]
+        else:
+            it["rests_on"] = s["label"] if s is not None else "floor"
 
 
 def _pairs_to_check(dyn, furniture):
@@ -1253,6 +1296,7 @@ def build_room_twin(depth, cam, semantic, instance, objects, rgb=None, name="Rec
         o["size"] = r3(o["size"])
         o.pop("_support_fp", None)
 
+    add_links(furniture, dyn)
     cam_pos = r3([-ox, cam_h, -oz])
     scene = {
         "name": name,

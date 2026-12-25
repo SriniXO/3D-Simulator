@@ -23,6 +23,9 @@ ANY_SMALL, ANY_SMALL_SCORE = "small object", 0.8      # finds small things nobod
 ZOOM_SCORE = 0.6                        # for --zoom, where every small find is looked at once more afterwards
 EXTRA_SCORE = 0.6                       # for --words: nobody checked those words, so SAM 3 must be surer
 WINDOW_SCORE = 0.5
+# Where many things stand together. --zoom looks closer at these places instead of at the whole photo.
+HOLDERS = {"table", "counter", "shelf", "cabinet", "wardrobe", "ledge"}
+MOST_PLACES, CROWDED = 4, 6              # so many finds in one place: look once more, at its two halves
 SEATS = {"sofa", "chair", "armchair", "bench", "bed"}
 
 # SAM 3 text prompt -> canonical class (the class names room_twin.py knows).
@@ -80,7 +83,7 @@ ap.add_argument("--rescue-min-area", type=float, default=0.015, help="fraction o
 ap.add_argument("--fp16", type=int, default=1, help="1 = half precision on the GPU (less memory)")
 ap.add_argument("--m2f-model", default="facebook/mask2former-swin-large-ade-panoptic")
 ap.add_argument("--words", default="", help="JSON file with extra search words for SAM 3: {word: class}")
-ap.add_argument("--zoom", default="", help="the same photo, as large as there is: search six enlarged parts of it for small things too. "
+ap.add_argument("--zoom", default="", help="the same photo, as large as there is: look closer at tables, shelves, cupboards and the like for small things. "
                                            "Finds more, also handles and buttons, so only for use with something that checks the finds")
 a = ap.parse_args()
 
@@ -134,19 +137,56 @@ def run_sam3():
         if len(res["masks"]):
             print(f"  '{prompt}': {len(res['masks'])}")
     if a.zoom and ANY_SMALL in SAM3_PROMPTS:
-        found = [f for f in found if f["raw"] != ANY_SMALL] + zoom(model, proc, [f for f in found if f["raw"] == ANY_SMALL])
+        found = [f for f in found if f["raw"] != ANY_SMALL] + zoom(
+            model, proc, [f for f in found if f["raw"] == ANY_SMALL], places(found, W, H), extra)
     return found
 
 
-def zoom(model, proc, small):
-    """Small things found in six enlarged, overlapping parts of the photo, together with those already found in the whole photo."""
+def places(found, W, H):
+    """Boxes (x0, y0, x1, y1) around the tables, shelves, cupboards and the like, with what stands on them; at most MOST_PLACES,
+    those with the most things first."""
+    things = [f for f in found if f["class"] not in HOLDERS | SEATS and f["class"] not in SEM and f["mask"].any()]
+    boxes = []
+    for f in sorted((f for f in found if f["class"] in HOLDERS), key=lambda f: -f["mask"].sum()):
+        rows = f["mask"].sum(1)
+        ys, xs = np.nonzero(rows)[0], np.nonzero(f["mask"].any(0))[0]
+        if not len(ys) or len(xs) < 0.05 * W:
+            continue
+        x0, x1, y0, y1 = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
+        if f["class"] in ("table", "counter"):           # only the top, not the legs
+            y1 = np.nonzero(rows >= 0.5 * rows.max())[0][-1] + 1
+        top, n = y0, 0
+        for t in things:
+            ty, tx = np.nonzero(t["mask"].any(1))[0], np.nonzero(t["mask"].any(0))[0]
+            if x0 <= tx.mean() <= x1 and y0 - 0.01 * H <= ty[-1] <= y1 + 0.02 * H and len(tx) < 1.2 * (x1 - x0):
+                top, n = min(top, ty[0]), n + 1
+        side, up = 0.06 * (x1 - x0), 0.15 * min(x1 - x0, 0.5 * W)
+        b = (int(max(0, x0 - side)), int(max(0, top - up)), int(min(W, x1 + side)), int(min(H, y1 + 0.03 * H)))
+        area = lambda q: max(0, q[2] - q[0]) * max(0, q[3] - q[1])
+        both = lambda q: area((max(b[0], q[0]), max(b[1], q[1]), min(b[2], q[2]), min(b[3], q[3])))
+        if not any(both(q) > 0.7 * min(area(b), area(q)) for _, q in boxes):       # "table" and "desk" are the same one
+            boxes.append((n, b))
+    return [b for _, b in sorted(boxes, key=lambda q: -q[0])[:MOST_PLACES]]
+
+
+def halves(b):
+    """A place in two overlapping halves, along its longer side."""
+    x0, y0, x1, y1 = b
+    w, h = int(0.58 * (x1 - x0)), int(0.58 * (y1 - y0))
+    return [(x0, y0, x0 + w, y1), (x1 - w, y0, x1, y1)] if x1 - x0 >= y1 - y0 else [(x0, y0, x1, y0 + h), (x0, y1 - h, x1, y1)]
+
+
+def zoom(model, proc, small, where, words):
+    """Things found while looking closer at the places in `where`, together with the small ones already found in the whole photo.
+    words: {search word: class} that may be there as well. No table or shelf in the photo: six overlapping parts of it."""
     big = Image.open(a.zoom).convert("RGB")
-    for r in range(2):
-        for c in range(3):
-            x0, y0, x1, y1 = (int(v) for v in (c * W * .3, r * H * .4, c * W * .3 + W * .4, r * H * .4 + H * .6))
-            k, q = big.width / W, big.height / H
-            part = big.crop((int(x0 * k), int(y0 * q), int(x1 * k), int(y1 * q)))
-            inputs = proc(images=part, text=ANY_SMALL, return_tensors="pt").to(dev)
+    k, q, named = big.width / W, big.height / H, []
+
+    def look(b, prompts):
+        x0, y0, x1, y1 = b
+        part, n = big.crop((int(x0 * k), int(y0 * q), int(x1 * k), int(y1 * q))), 0
+        for prompt, cls in prompts.items():
+            inputs = proc(images=part, text=prompt, return_tensors="pt").to(dev)
             with torch.no_grad(), autocast():
                 outputs = to_float(model(**inputs))
             res = proc.post_process_instance_segmentation(outputs, threshold=ZOOM_SCORE, mask_threshold=0.5,
@@ -154,17 +194,31 @@ def zoom(model, proc, small):
             for m, s in zip(res["masks"], res["scores"]):
                 m = np.asarray(m.cpu() if torch.is_tensor(m) else m).astype(bool)
                 cut = (x0 > 0 and m[:, :2].any()) or (x1 < W and m[:, -2:].any()) or (y0 > 0 and m[:2].any()) or (y1 < H and m[-2:].any())
-                if cut or not m.any() or m.sum() > 0.02 * W * H:       # a neighbouring part has it whole
+                if cut or not m.any() or m.sum() > 0.02 * W * H:       # cut off here, so another look has it whole
                     continue
                 full = np.zeros((H, W), bool)
                 full[y0:y1, x0:x1] = m
-                small.append({"class": SAM3_PROMPTS[ANY_SMALL], "raw": ANY_SMALL, "score": float(s), "mask": full, "rescued": False})
+                (small if prompt == ANY_SMALL else named).append({"class": cls, "raw": prompt, "score": float(s), "mask": full, "rescued": False})
+                n += prompt == ANY_SMALL
+        return n
+
+    any_small = {ANY_SMALL: SAM3_PROMPTS[ANY_SMALL]}
+    for b in where:
+        n = look(b, {**any_small, **words})
+        print(f"  looked closer at {b}: {n} small things")
+        if n >= CROWDED:
+            for h in halves(b):
+                look(h, any_small)
+    if not where:
+        for r in range(2):
+            for c in range(3):
+                look(tuple(int(v) for v in (c * W * .3, r * H * .4, c * W * .3 + W * .4, r * H * .4 + H * .6)), any_small)
     best = []
     for f in sorted(small, key=lambda f: -f["score"]):
         if not any((f["mask"] & b["mask"]).sum() > 0.4 * min(f["mask"].sum(), b["mask"].sum()) for b in best):
             best.append(f)
-    print(f"  '{ANY_SMALL}' with zoom: {len(best)}")
-    return best
+    print(f"  '{ANY_SMALL}' with zoom: {len(best)}, and {len(named)} by name")
+    return named + best
 
 
 def ade_name(label):

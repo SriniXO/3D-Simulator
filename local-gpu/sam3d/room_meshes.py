@@ -46,11 +46,13 @@ one_each = {x["id"]: x for x in reversed(scene["actors"])}.values()      # a sof
 todo = sorted((x for x in one_each if (not labels or x["label"] in labels) and x["pixels"] >= a.min_pixels
                and x["label"] != "ledge"),
               key=lambda x: -x["pixels"])
+todo = [x for x in todo if not (x.get("cloth") and x.get("rests_on"))]      # assemble.py lays a cloth over what is under it
 real = [x["id"] for x in todo if x["label"] not in looks.FLAT][: a.max_actors]      # flat ones need no AI, so they take nobody's place
 todo = [x for x in todo if x["label"] in looks.FLAT or x["id"] in real]
 print("in the room:", [(x["id"], x["label"], x["pixels"]) for x in scene["actors"]])
 print("to do:", [(x["id"], x["label"]) for x in todo], flush=True)
 
+SMALL = 400      # pixels: SAM 3D sees 518 per side, so bigger things gain nothing from a sharper photo
 OPEN = {"chair", "armchair", "stool", "bench", "sofa", "bed", "table", "shelf"}      # you can see through or past parts of these
 
 
@@ -95,6 +97,15 @@ def alone(aid):
     return pic, mask, pts
 
 
+big = next((work / "room").rglob("large.jpg"), None)
+big = np.array(Image.open(big).convert("RGB")) if big else None
+
+
+def pixels(mask):
+    ys, xs = np.nonzero(mask)
+    return max(np.ptp(ys), np.ptp(xs)) + 1
+
+
 here = Path.home() / "sam3d" / "ckpt"
 pipe = lowmem.LowMemPipeline(here / "raw", here / "parts", steps=a.steps)
 obj = work / "objects"; obj.mkdir()
@@ -110,6 +121,9 @@ for act in todo:
             print(act["label"], json.dumps(results[-1]), flush=True)
             continue
         pic, mask, pts = (rgb, instance == act["id"], P) if a.keep_neighbours or act["label"] in OPEN else alone(act["id"])
+        if big is not None and pixels(mask) < SMALL:
+            pic, mask, pts = looks.sharper(pic, mask, pts, rgb, big)
+            print(f"  #{act['id']} {act['label']}: cut from the larger photo, {pic.shape[1] / W:.2f} times the pixels per side", flush=True)
         rgba = np.concatenate([pic, (mask * 255).astype(np.uint8)[..., None]], -1)
         o = pipe.run(rgba, None, a.seed, with_mesh_postprocess=False, with_texture_baking=False, use_vertex_color=True,
                      pointmap=torch.from_numpy(pts * np.array([-1, -1, 1], np.float32)),      # PyTorch3D camera frame
