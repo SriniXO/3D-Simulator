@@ -17,7 +17,10 @@ function Invoke-Step($what, [scriptblock]$cmd) {
 }
 
 if (-not (Test-Path $py)) { Invoke-Step "Python 3.12" { uv venv --python 3.12 --managed-python "$here\.venv" } }
-Invoke-Step "PyTorch for the GPU" { uv pip install --python $py torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126 }
+# Which PyTorch depends on the graphics card, see gpu_config.py
+Invoke-Step "Graphics card" { & $py -B "$here\gpu_config.py" }
+$torch, $vision, $cuda = "torch_win", "vision_win", "cuda_win" | ForEach-Object { & $py -B "$here\gpu_config.py" --get $_ }
+Invoke-Step "PyTorch for the GPU" { uv pip install --python $py "torch==$torch" "torchvision==$vision" --index-url "https://download.pytorch.org/whl/$cuda" }
 Invoke-Step "Other packages" { uv pip install --python $py -r "$here\requirements.txt" }
 if (-not (Test-Path $da3)) { Invoke-Step "Depth Anything 3" { git clone -q https://github.com/ByteDance-Seed/Depth-Anything-3 $da3 } }
 Invoke-Step "Depth Anything 3 version" { git -C $da3 checkout -q $da3Commit }

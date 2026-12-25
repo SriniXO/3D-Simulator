@@ -1,6 +1,8 @@
-"""Make SAM 3D meshes for the objects of a room on a 6 GB GPU.
+"""Make SAM 3D meshes for the objects of a room on a GPU with 6 GB or more.
 
 usage: room_meshes.py <room .zip> <out folder> [--labels chair] [--max_actors 1] [--steps 25] [--limit_gb 5.0]
+
+Without --limit_gb the limit follows the graphics card and the memory that is free (../gpu_config.py).
 """
 import argparse, json, shutil, subprocess, sys, tempfile, time, traceback, zipfile
 from pathlib import Path
@@ -13,7 +15,7 @@ ap.add_argument("--min_pixels", type=int, default=1500)
 ap.add_argument("--steps", type=int, default=25)
 ap.add_argument("--seed", type=int, default=42)
 ap.add_argument("--keep_neighbours", action="store_true", help="give SAM 3D the photo as it is, with the things around each object")
-ap.add_argument("--limit_gb", type=float, default=5.0, help="hard cap: going over it is an error, never a silent spill to RAM")
+ap.add_argument("--limit_gb", type=float, default=0, help="0 = by graphics card. A hard cap: going over it is an error, never a silent spill to RAM")
 a = ap.parse_args()
 t_all = time.time()
 
@@ -26,7 +28,12 @@ from adapter import room_to_phase0
 from pytorch3d.transforms import quaternion_to_matrix
 from sam3d_objects.data.dataset.tdfy.transforms_3d import compose_transform
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import gpu_config
 total = torch.cuda.get_device_properties(0).total_memory / 2**30
+if not a.limit_gb:
+    a.limit_gb = gpu_config.shape_limit_gb(total, torch.cuda.mem_get_info()[0] / 2**30)
+print(f"GPU: {torch.cuda.get_device_name(0)}, {total:.1f} GB, limit {a.limit_gb:.1f} GB", flush=True)
 torch.cuda.set_per_process_memory_fraction(min(1.0, a.limit_gb / total))
 out = Path(a.out); work = out / "work"
 shutil.rmtree(work, ignore_errors=True); work.mkdir(parents=True)

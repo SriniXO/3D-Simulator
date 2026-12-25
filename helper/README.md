@@ -1,7 +1,10 @@
 # Helper: photo to 3D room
 
-`Start simulator.bat` starts `room_helper.py`. It opens the simulator at http://127.0.0.1:8765 and does the work for the
-**Add a photo** button. Only this PC can reach it, and it refuses requests from other websites.
+`Start simulator.bat` starts `room_helper.py`. It does the work for the **Add a photo** button on http://127.0.0.1:8765,
+starts the page in [`frontend/`](../frontend/README.md) next to it, and opens that at http://localhost:5173. Only this PC can
+reach them, and the helper refuses requests from other websites.
+
+The page needs [Node.js](https://nodejs.org/) 20.19+ or 22.12+. The first start installs its packages.
 
 It uses your own GPU when `local-gpu/` is set up (see [`local-gpu/README.md`](../local-gpu/README.md)), and Kaggle when it
 is not. To use Kaggle anyway, start it with `"Start simulator.bat" --kaggle`.

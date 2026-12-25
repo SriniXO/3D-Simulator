@@ -1,6 +1,6 @@
 """Local helper for the Room Twin Simulator: photo in, 3D room out, on this PC's own GPU or your own Kaggle account.
 
-Start it with "Start simulator.bat". It serves docs/index.html on this computer only and gives the page a small API.
+Start it with "Start simulator.bat". It starts the page in frontend/ and gives it a small API, on this computer only.
 
 If local-gpu/ is set up, everything happens on this PC and the photo never leaves it (GpuJobs):
   1. local-gpu/make_room.py measures the room and finds the objects,
@@ -31,16 +31,20 @@ import urllib.parse
 import urllib.request
 import webbrowser
 import zipfile
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DOCS = REPO / "docs"
 NOTEBOOK = REPO / "room-reconstruction" / "room_twin_kaggle.ipynb"
 ROOMS = REPO / "inputs" / "rooms"
 LOCAL = REPO / "local-gpu"
+FRONTEND = REPO / "frontend"
+
+sys.path.append(str(LOCAL))
+import gpu_config               # settings that depend on the graphics card
 
 PORT = 8765
+PAGE = "http://localhost:5173/"         # the page; the port is set in frontend/vite.config.js
 DATASET = "room-twin-photo"          # private dataset, holds only the latest photo
 KERNEL = "room-twin-from-photo"      # private notebook, one version per photo
 KERNEL_TITLE = "Room twin from photo"
@@ -361,6 +365,7 @@ class LocalGpu:
         self.folder = folder
         self.python = folder / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
         self.distro = os.environ.get("WSL_DISTRO", "Ubuntu")
+        self.card = gpu_config.detect()          # None: could not be read, so go on as before
         hub = folder / "cache" / "hf" / "hub"
         self.has_sam3 = any(hub.glob("models--facebook--sam3/snapshots/*/*.safetensors"))
         self.sam3 = self.has_sam3 or bool(os.environ.get("HF_TOKEN"))
@@ -370,7 +375,9 @@ class LocalGpu:
         return self.python.is_file()
 
     def shapes_ready(self) -> bool:
-        """Is SAM 3D set up in WSL? Its six model parts are the last thing the setup makes."""
+        """Is SAM 3D set up in WSL, and the card big enough? Its six model parts are the last thing the setup makes."""
+        if self.card and not self.card["shapes"]:
+            return False
         try:
             return subprocess.run(["wsl", "-d", self.distro, "--exec", "bash", "-c",
                                    "test -x ~/sam3d/env/bin/python && ls ~/sam3d/ckpt/parts/*.pt"],
@@ -565,13 +572,10 @@ def check_room(path: Path) -> str:
 
 
 # ---------- Web server, this computer only ----------
-class Handler(SimpleHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     jobs: Jobs = None
     problem: str = ""
     gpu_hours = None
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, directory=str(DOCS), **kw)
 
     def log_message(self, *a):
         pass
@@ -599,10 +603,6 @@ class Handler(SimpleHTTPRequestHandler):
             self._json({"error": "Not allowed."}, 403)
         return ok
 
-    def do_HEAD(self):
-        if self._allowed():
-            super().do_HEAD()
-
     def do_GET(self):
         if not self._allowed():
             return
@@ -622,10 +622,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
-        elif path.startswith("/api/"):
-            self._json({"error": "Not found."}, 404)
+        elif path == "/":                # an old bookmark
+            self.send_response(302)
+            self.send_header("Location", PAGE)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         else:
-            super().do_GET()
+            self._json({"error": "Not found."}, 404)
 
     def _refuse(self, text, code, left):
         """Say no to a photo. Windows can drop the answer if part of the photo is still unread, so read it away first."""
@@ -679,20 +682,53 @@ def already_running(url: str) -> bool:
         return False
 
 
-def main():
-    url = f"http://127.0.0.1:{PORT}/"
-    if already_running(url):
-        print("The simulator is already running. Opening it.")
-        webbrowser.open(url)
-        return
+def start_frontend():
+    """Start the page in frontend/ and return its process."""
+    node, npm = shutil.which("node"), shutil.which("npm")
+    if not node or not npm:
+        raise UserError("Node.js was not found. Install it from https://nodejs.org/ (version 22.12 or newer), then start the simulator again.")
+    vite = FRONTEND / "node_modules" / "vite" / "bin" / "vite.js"
+    if not vite.is_file():
+        print("First start: installing the page's packages. This takes a minute or two.")
+        if subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=FRONTEND, stdin=subprocess.DEVNULL).returncode:
+            raise UserError("The page's packages could not be installed. Check your internet connection and start the simulator again.")
+    # Node directly, not through npm, so that stopping this process really stops the page's server.
+    return subprocess.Popen([node, str(vite), "--clearScreen", "false", "--logLevel", "warn"], cwd=FRONTEND, stdin=subprocess.DEVNULL)
+
+
+def open_page(wait_s: float = 60):
+    """Open the page, and start it first if needed. Returns the process if it was started here.
+
+    The page counts as up only when it reaches this helper, so another program on its port is never opened.
+    """
+    page = None
+    if not already_running(PAGE):       # it may have been started by hand with `npm run dev`
+        page = start_frontend()
+        end = time.time() + wait_s
+        while not already_running(PAGE):
+            if page.poll() is not None or time.time() > end:
+                page.terminate()
+                raise UserError(f"The page at {PAGE} did not start. Another program may be using that address. The reason is above, if there is one.")
+            time.sleep(0.3)
+    print(f"\nSimulator: {PAGE}\nKeep this window open while you use it. Press Ctrl+C to stop.\n")
+    webbrowser.open(PAGE)
+    return page
+
+
+def start_helper():
+    """Answer the page's /api requests in the background. Returns False if the port is taken."""
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:
         print(f"Another program is using port {PORT}. Close it and start the simulator again.")
-        return
+        return False
     gpu = LocalGpu()
     if gpu.installed() and "--kaggle" not in sys.argv:
         print("Checking your GPU setup...")
+        if gpu.card:
+            print(gpu_config.describe(gpu.card))
+            if gpu.card["low_memory"]:
+                print("Little GPU memory is free. Close games and other programs that use the GPU before you add a photo.")
         Handler.jobs = GpuJobs(gpu)
         print("Photos are turned into 3D on this PC's own GPU.",
               "" if Handler.jobs.shapes else "SAM 3D is not set up, so objects get simple shapes.")
@@ -706,12 +742,28 @@ def main():
         except (Exception, SystemExit) as err:
             Handler.problem = str(err) if isinstance(err, UserError) else plain_error(err)
             print("Kaggle:", Handler.problem)
-    print(f"\nSimulator: {url}\nKeep this window open while you use it. Press Ctrl+C to stop.\n")
-    webbrowser.open(url)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return True
+
+
+def main():
+    running = already_running(f"http://127.0.0.1:{PORT}/")
+    if running:
+        print("The helper is already running in another window.")
+    elif not start_helper():
+        return
+    page = None
     try:
-        server.serve_forever()
+        page = open_page()
+        while page or not running:      # nothing to keep open if both were running already
+            time.sleep(1)
+    except UserError as err:
+        print(err)
     except KeyboardInterrupt:
         pass
+    finally:
+        if page:
+            page.terminate()
 
 
 if __name__ == "__main__":

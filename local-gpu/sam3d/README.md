@@ -1,4 +1,4 @@
-# SAM 3D Objects on a 6 GB GPU
+# SAM 3D Objects on a GPU with 6 GB or more
 
 Makes a 3D mesh for every object of a room from `../make_room.py`. The model is split into six parts and only one is on the GPU at a time.
 
@@ -12,6 +12,10 @@ wsl -d Ubuntu -- bash "/mnt$(pwd)/setup_env.sh"     # software, into ~/sam3d
 wsl -d Ubuntu -- bash "/mnt$(pwd)/get_weights.sh"   # model, 12 GB
 wsl -d Ubuntu -- bash "/mnt$(pwd)/convert.sh"       # splits it into six parts
 ```
+
+`setup_env.sh` picks software versions by graphics card (`../gpu_config.py`): RTX 50 cards get PyTorch 2.8 for CUDA 12.8, older ones the versions this was first tested with. On an RTX 5060 (8 GB, 2026-12-24) the setup finished, all six parts loaded, and `spconv` gave the same numbers as PyTorch. No mesh was made there yet.
+
+`convert.sh` needs up to 7.1 GB of RAM.
 
 ## Make the meshes
 
@@ -37,4 +41,4 @@ RTX 3050 Laptop (6 GB), 16 GB RAM, Windows 11, 2026-12-23. All meshes loaded in 
 | Desk close-up | 11 | 13 min | 4.7 GB |
 | Backpack, last step in normal memory | 1 | 173 s | 4.6 GB, plus 4.6 GB of RAM |
 
-The peak rises for thin or crumpled things. If the last step (the mesh) needs more than `--limit_gb` (5.0), it runs again with the big parts in normal RAM, which adds a few seconds. On an object that fits both ways, the two gave the same mesh. An earlier step that needs more still fails, and the object stays a simple shape. Close other programs first: about 1.6 GB of 16 GB was free at the lowest point. When something else covers part of an object, SAM 3D can add a piece of it: the backpack, sitting in a chair, got a chair-coloured back. A thin or partly hidden object (watch, notebook) matches the photo least. Something that lies in a chair is made to end on the seat and to stay inside the back and the arms, also where that fits its outline a little less. Every other shape is moved until it touches what it rests on: the floor, a sofa, a table, a ledge or another object. Before that it is stood upright, because SAM 3D often makes things lean. A cloth gets no SAM 3D: its part of the photo is laid over what is under it as a thin sheet.
+The peak rises for thin or crumpled things. If the last step (the mesh) needs more than the limit, it runs again with the big parts in normal RAM, which adds a few seconds. The limit is 5 GB on a 6 GB card and up to 7 GB on an 8 GB one, less if other programs use the GPU; `--limit_gb` sets it by hand. On an object that fits both ways, the two gave the same mesh. An earlier step that needs more still fails, and the object stays a simple shape. Close other programs first: about 1.6 GB of 16 GB was free at the lowest point. When something else covers part of an object, SAM 3D can add a piece of it: the backpack, sitting in a chair, got a chair-coloured back. A thin or partly hidden object (watch, notebook) matches the photo least. Something that lies in a chair is made to end on the seat and to stay inside the back and the arms, also where that fits its outline a little less. Every other shape is moved until it touches what it rests on: the floor, a sofa, a table, a ledge or another object. Before that it is stood upright, because SAM 3D often makes things lean. A cloth gets no SAM 3D: its part of the photo is laid over what is under it as a thin sheet.
